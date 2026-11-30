@@ -1,3 +1,6 @@
+!!!note
+    As of Nov 18, 2026, the format of `bctides.in` has been updated to allow dynamic calculation of nodal factor/arguments (as a new option). The first line specifies the format.
+
 Please refer to sample [bctides.in](https://github.com/schism-dev/schism/blob/master/sample_inputs/bctides.in) in the source code directory when you read this. The following table summarizes all horizontal B.C. and nudging options supported by SCHISM. The format for other necessary input files are decribed in the [Optional inputs](optional-inputs.md) section.
 
 | Variable | Type 1 (`*.th`) | Type 2 | Type 3 | Type 4 (`*[23]D.th`) | Type 5 | Type -1 | Type -4, -5 (`uv3D.th`); Nudging | Nudging/Sponge layer near bnd |
@@ -7,6 +10,7 @@ Please refer to sample [bctides.in](https://github.com/schism-dev/schism/blob/ma
 | u,v | `flux.th`: via discharge ( <0 for inflow!) | Via dischage (<0 for inflow) | Tidal amp/phases for u and v components | `uv3D.th.nc`: time- and space- varying along bnd (in lon/lat for `ics=2`) | `uv3D.th.nc`: sum of 3 and 4 | Flather (0 for $\eta$) | Relax to `uv3D.th.nc` (2 separate relaxations for in and outflow) | `inu_uv=1` |
 
 Following is a psudo code to explain the structure of `bctides.in` for different types of boundary conditions listed above. Spaces between lines are added for clarity.
+
 
 ```fortran
 nf_flag !Magic flag to indicate 2 options: 0: old format (with static nodal factors); 1: dynamic nodal factors calculated by the code. For the latter option, you do not need to specify nodal factor or arguments.
@@ -44,7 +48,7 @@ for j=1, nope
         ethconst !constant elevation value for this segment
     else if (iettype(j) == 3) !this boundary is forced by tides
         for k=1, nbfr
-            alpha(k) !tidal constituent name
+            alpha(k) !tidal constituent name: make sure the constituent order is same as above!
             for i=1, nond(j) !loop over all open boundary nodes on this segment
                 emo((j,i,k) efa (j,i,k) !amplitude and phase for each node on this open boundary
             end for i
@@ -54,7 +58,7 @@ for j=1, nope
     else if (iettype(j) == 5) !combination of ‘3’ and ‘4’
         !time history of elevation is read in from elev2D.th.nc, and then added to tidal B.C. specified below
         for k=1, nbfr
-            alpha(k) !tidal constituent name
+            alpha(k) !tidal constituent name: make sure the constituent order is same as above!
             for i=1, nond(j) !loop over all open boundary nodes on this segment
                 emo((j,i,k) efa(j,i,k) !amplitude and phase for each node on this open boundary
             end for i
@@ -72,7 +76,7 @@ for j=1, nope
         vthconst !constant discharge (note that a negative number means inflow)
     else if (ifltype(j) == 3) !vel. (not discharge!) is forced in frequency domain
         for k=1, nbfr
-            alpha(k) !tidal constituent name
+            alpha(k) !tidal constituent name: make sure the constituent order is same as above!
             for i=1, nond(j) !loop over all open boundary nodes on this segment
                 umo(j,i,k) ufa(j,i,k) vmo(j,i,k) vfa(j,i,k) !amplitude and phase for (u,v) at each node on this open boundary
             end for i
@@ -85,7 +89,7 @@ for j=1, nope
     else if (ifltype(j) == 5) !combination of ‘4’ and ‘3’
         ! time history of velocity (not discharge!) is read in from uv3D.th.nc (netcdf) and then added to tidal velocity specified below
         for k=1, nbfr
-            alpha(k) !tidal constituent name
+            alpha(k) !tidal constituent name: make sure the constituent order is same as above!
             for i=1, nond(j) !loop over all open boundary nodes on this segment
                 umo(j,i,k) ufa(j,i,k) vmo(j,i,k) vfa(j,i,k) !amplitude and phase for (u,v) at each node on this open boundary
             end for i
