@@ -284,7 +284,7 @@ subroutine ecosystem(it)
       !----------------------------------------------------------------------------------
       !modules (exception: SRM sub-module is embeded in the core module)
       !----------------------------------------------------------------------------------
-      sdwqc=0; vdwqc=0; zdwqc=0; gdwqc=0; cdwqc=0
+      sdwqc=0; vdwqc=0; zdwqc=0; gdwqc=0; cdwqc=0; dwqc=0.0
       !silica module
       if(iSilica==1) call silica_calc(id,kb,PR,MT,GP)
 
@@ -381,7 +381,6 @@ subroutine ecosystem(it)
       !----------------------------------------------------------------------------------
       !changes of state variables at each layer
       !----------------------------------------------------------------------------------
-      dwqc=0.0
       do k=kb+1,nvrt
         !PB1, PB2, PB3
         dwqc(iPB1,k)=GP(1,k)-MT(1,k)-PR(1,k) !growth, metabolism, predation
@@ -900,8 +899,8 @@ subroutine zoo_calc(kb,PR)
    enddo !i
 
    !ZB1, ZB2
-   dwqc(iZB1,k)=sum(zBG(1:8,1))*zAG*(1-zRG)-zMT(1)-zMR(1)-fishZ(1)-zBG(1,2)
-   dwqc(iZB2,k)=sum(zBG(1:8,2))*zAG*(1-zRG)-zMT(2)-zMR(2)-fishZ(2)-zBG(2,1)
+   zdwqc(iZB1,k)=sum(zBG(1:8,1))*zAG*(1-zRG)-zMT(1)-zMR(1)-fishZ(1)-zBG(1,2)
+   zdwqc(iZB2,k)=sum(zBG(1:8,2))*zAG*(1-zRG)-zMT(2)-zMR(2)-fishZ(2)-zBG(2,1)
 
    !Fish/ZB predation on PB
    do m=1,3 !PB
