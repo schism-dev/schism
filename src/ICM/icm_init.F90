@@ -169,7 +169,7 @@ subroutine read_icm_param(imode)
     ierosion=0; erosion=0; etau=0;  eporo=0;  efrac=0;  ediso=0;  dfrac=0; dWS_POC=0 
 
     open(31,file=in_dir(1:len_in_dir)//'icm.nml',delim='apostrophe',status='old')
-    read(31,nml=CORE); read(31,nml=SFM); read(31,nml=ZB); read(31,nml=PH_ICM); 
+    read(31,nml=CORE); read(31,nml=Silica); read(31,nml=SFM); read(31,nml=ZB); read(31,nml=PH_ICM)
     read(31,nml=SAV_ICM);  read(31,nml=MARSH); read(31,nml=BAG); read(31,nml=CLAM_ICM); read(31,nml=ERO)
     close(31)
     if(myrank==0) write(16,*) 'done read ICM parameters'
@@ -250,7 +250,7 @@ subroutine read_icm_param(imode)
 
       !concentration changes: assign pointers
       zdPBS=>zdwqc(1:3,:); zdC=>zdwqc(4:6,:);   zdN=>zdwqc(8:11,:); zdP=>zdwqc(12:15,:); zdDOX=>zdwqc(17,:)
-      if(iSilica==1) zdS=>zdwqc(iout(1,2):iout(2,2),:)
+      if(iSilica==1) zdS=>zdwqc(iSU:iSA,:)
       zGPM(1,1)=0.0; zGPM(2,2)=0.0 !Zooplankton not graze on themselves
     endif
 

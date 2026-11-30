@@ -135,7 +135,7 @@ subroutine sfm_calc(id,kb,tdep,wdz,it,isub)
   !Silica module
   if(iSilica==1) then
     wSU=SU(kb+1); wSA=SA(kb+1); wSAd=wSA/(1.0+KSAp*wTSS)!bottom water conc.
-    FPOS=WSPn(iSU)*wSU+WSPn(iSA)*wSAd                       !depositional flux due to SU/SA
+    FPOS=WSPn(iSU)*wSU+WSPn(iSA)*(wSA-wSAd)                 !depositional flux due to SU/SA
     do j=1,3; FPOS=FPOS+s2c(j)*WSPn(iPBS(j))*wPBS(j); enddo !depositional flux due to algae
     if(idry_e(id)==1) then !dry condition
       bPOS(id)=bPOS(id)+dtw*FPOS/dz
