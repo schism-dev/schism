@@ -249,7 +249,7 @@ subroutine read_icm_param(imode)
       nb=2; nouts(3)=nb; iout(1,3)=nout+1; iout(2,3)=nout+nb; nout=nout+nb
 
       !concentration changes: assign pointers
-      zdPBS=>zdwqc(1:3,:); zdC=>zdwqc(4:6,:);   zdN=>zdwqc(8:11,:); zdP=>zdwqc(12:15,:); zdDOX=>zdwqc(17,:)
+      zdPBS=>zdwqc(iPB1:iPB3,:); zdC=>zdwqc(iRPOC:iDOC,:); zdN=>zdwqc(iRPON:iNO3,:); zdP=>zdwqc(iRPOP:iPO4,:); zdDOX=>zdwqc(iDOX,:)
       if(iSilica==1) zdS=>zdwqc(iSU:iSA,:)
       zGPM(1,1)=0.0; zGPM(2,2)=0.0 !Zooplankton not graze on themselves
     endif
@@ -774,6 +774,7 @@ subroutine icm_vars_init
   allocate(gpatch(nea)); gpatch=0
   if(iBA==1) then
     allocate(gBA(nea),gGP(nea),gMT(nea),gPR(nea), stat=istat)
+    gBA=0.d0; gGP=0.d0; gMT=0.d0; gPR=0.d0
     if(istat/=0) call parallel_abort('failed in alloc. gBA') 
   endif
 
@@ -828,7 +829,7 @@ subroutine icm_vars_init
               & 'p2c    ','KhDO   ','o2c    ','o2n    ','dn2c   ', &
               & 'an2c   ','KPO4p  ','WRea   ','PBmin  ','dz_flux', &
               & 'KSR0   ','TRSR   ','KTRSR  ','KhDOp  ','MTR    ', &
-              & 'wqc0   ','WDOs   ','KPO4s',  'KPO4TSS'/)
+              & 'wqc0   ','WDOs   ','KPO4s  ','KPO4TSS'/)
   sp(m+1)%p=>KeC;    sp(m+2)%p=>KeS;    sp(m+3)%p=>KeSalt;  sp(m+4)%p=>Ke0;    sp(m+5)%p=>tss2c;    m=m+5
   sp(m+1)%p1=>alpha; sp(m+2)%p1=>WSP;   sp(m+3)%p1=>WSPn;   sp(m+4)%p1=>GPM;   sp(m+5)%p1=>TGP;     m=m+5
   sp(m+1)%p1=>PRR;   sp(m+2)%p1=>MTB;   sp(m+3)%p1=>TMT;    sp(m+4)%p1=>KTMT;  sp(m+5)%p2=>KTGP;    m=m+5
@@ -1026,7 +1027,7 @@ subroutine icm_vars_init
   !assign initial condition values read from parameters
   !-------------------------------------------------------------------------------
   do i=1,nea
-    call update_vars(i,usf,wspd) !update parameter at current element
+    call update_vars(0,i,usf,wspd) !update parameter at current element
 
     !ICM variable init. @elem
     if(flag_ic(7)==0) then
@@ -1087,7 +1088,7 @@ subroutine icm_vars_init
 
 end subroutine icm_vars_init
 
-subroutine update_vars(id,usf,wspd)
+subroutine update_vars(imode,id,usf,wspd)
 !--------------------------------------------------------------------
 !get 2D parameter value of element
 !--------------------------------------------------------------------
@@ -1095,7 +1096,7 @@ subroutine update_vars(id,usf,wspd)
                         & elnode,su2,sv2,windx,windy
   use icm_mod
   implicit none
-  integer, intent(in) :: id
+  integer, intent(in) :: imode,id
   real(rkind),intent(out) :: usf,wspd
 
   !local variable
@@ -1113,24 +1114,26 @@ subroutine update_vars(id,usf,wspd)
   if(icount/=0) usf=usf/icount    
 
   !links of state variables
-  j=irange_tr(1,7);    wqc=>tr_el(j:(j+ntrs_icm-1),1:nvrt,id)
-  temp=tr_el(1,:,id);  salt=>tr_el(2,:,id)
-  PB1=> wqc(iPB1,:);   PB2=>wqc(iPB2,:);    PB3=>wqc(iPB3,:);  PBS=>wqc(iPB1:iPB3,:)
-  RPOC=>wqc(iRPOC,:);  LPOC=>wqc(iLPOC,:);  DOC=>wqc(iDOC,:)
-  RPON=>wqc(iRPON,:);  LPON=>wqc(iLPON,:);  DON=>wqc(iDON,:);  NH4=>wqc(iNH4,:); NO3=>wqc(iNO3,:); DIN(:)=NH4(:)+NO3(:)
-  RPOP=>wqc(iRPOP,:);  LPOP=>wqc(iLPOP,:);  DOP=>wqc(iDOP,:);  PO4=>wqc(iPO4,:)
-  COD=>wqc(iCOD,:);    DOX=>wqc(iDOX,:)
-  if(iSilica==1) then
-    SU=>wqc(iSU,:);   SA=>wqc(iSA,:)
-  endif
-  if(iZB==1) then
-    ZB1=>wqc(iZB1,:); ZB2=>wqc(iZB2,:);  ZBS=>wqc(iZB1:iZB2,:)
-  endif
-  if(iPh==1) then
-    TIC=>wqc(iTIC,:); ALK=>wqc(iALK,:);  CA=>wqc(iCA,:); CACO3=>wqc(iCACO3,:)
-  endif
-  if(iSRM==1) then
-    SRPOC=>wqc(iSRPOC,:); SRPON=>wqc(iSRPON,:); SRPOP=>wqc(iSRPOP,:); PIP=>wqc(iPIP,:)
+  if(imode==1) then
+    j=irange_tr(1,7);    wqc=>tr_el(j:(j+ntrs_icm-1),1:nvrt,id)
+    temp=tr_el(1,:,id);  salt=>tr_el(2,:,id)
+    PB1=> wqc(iPB1,:);   PB2=>wqc(iPB2,:);    PB3=>wqc(iPB3,:);  PBS=>wqc(iPB1:iPB3,:)
+    RPOC=>wqc(iRPOC,:);  LPOC=>wqc(iLPOC,:);  DOC=>wqc(iDOC,:)
+    RPON=>wqc(iRPON,:);  LPON=>wqc(iLPON,:);  DON=>wqc(iDON,:);  NH4=>wqc(iNH4,:); NO3=>wqc(iNO3,:)
+    RPOP=>wqc(iRPOP,:);  LPOP=>wqc(iLPOP,:);  DOP=>wqc(iDOP,:);  PO4=>wqc(iPO4,:)
+    COD=>wqc(iCOD,:);    DOX=>wqc(iDOX,:)
+    if(iSilica==1) then
+      SU=>wqc(iSU,:);   SA=>wqc(iSA,:)
+    endif
+    if(iZB==1) then
+      ZB1=>wqc(iZB1,:); ZB2=>wqc(iZB2,:);  ZBS=>wqc(iZB1:iZB2,:)
+    endif
+    if(iPh==1) then
+      TIC=>wqc(iTIC,:); ALK=>wqc(iALK,:);  CA=>wqc(iCA,:); CACO3=>wqc(iCACO3,:)
+    endif
+    if(iSRM==1) then
+      SRPOC=>wqc(iSRPOC,:); SRPON=>wqc(iSRPON,:); SRPOP=>wqc(iSRPOP,:); PIP=>wqc(iPIP,:)
+    endif
   endif
 
   !spatial varying parameters

@@ -51,11 +51,9 @@ subroutine sfm_calc(id,kb,tdep,wdz,it,isub)
   wLPOP=LPOP(kb+1);  wPO4 =PO4(kb+1);  wNH4 =NH4(kb+1)
   wNO3 =NO3(kb+1);   wCOD =COD(kb+1);  wDOX =min(max(DOX(kb+1),1.d-2),50.d0)
   if(iSRM==1) then
-    wSRPOC=SRPOC(kb+1); wSRPON=SRPON(kb+1); wSRPOP=SRPOP(kb+1); wPIP=PIP(kb+1); fd0=1.0
-  else
-    fd0=1.0/(1.0+KPO4p*wTSS)
+    wSRPOC=SRPOC(kb+1); wSRPON=SRPON(kb+1); wSRPOP=SRPOP(kb+1); wPIP=PIP(kb+1)
   endif
-  wPO4d=fd0*wPO4; wPO4p=(1.0-fd0)*wPO4
+  wPO4d=PO4d(kb+1); wPO4p=max(wPO4-wPO4d,0.d0)
 
   !------------------------------------------------------------------------
   !POM fluxes (g.m-2.day-1)
@@ -109,8 +107,8 @@ subroutine sfm_calc(id,kb,tdep,wdz,it,isub)
     FPOC=FPOC+vFPOC(:,id)
     FPON=FPON+vFPON(:,id)
     FPOP=FPOP+vFPOP(:,id)
-    bNH4(id)=max(bNH4(id)-vbNH4(id)*dtw/dz,0.d0)
-    bPO4(id)=max(bPO4(id)-vbPO4(id)*dtw/dz,0.d0)
+    bNH4(id)=max(bNH4(id)+vbNH4(id)*dtw/dz,0.d0)
+    bPO4(id)=max(bPO4(id)+vbPO4(id)*dtw/dz,0.d0)
     SODrt=SODrt+vSOD(id)
   endif
 
@@ -228,6 +226,9 @@ subroutine sfm_calc(id,kb,tdep,wdz,it,isub)
       bPOS(id)=bPOS(id)+dtw*((FPOS+bJPOSa)/dz-rKTS*max(bSIsat-fd2*bSA(id),0.d0)-bVb*bPOS(id)/dz) !update POS
       j1=0.0;  j2=rKTS*bSIsat*dz   !source terms 
       k1=0.0;  k2=rKTS*fd2*dz      !reaction rates
+      if(bSIsalt<(fd2*bSA(id)) then
+         j2=0.d0; k2=0.d0
+      endif
       call sfm_eq(1,SA1,SA2,wSAd,bSA(id),stc,Kd,Kp,fd1,fd2,j1,j2,k1,k2)
       JSA(id)=stc*(fd1*SA1-wSAd);  bSA(id)=SA2
     endif
@@ -247,7 +248,7 @@ subroutine sfm_calc(id,kb,tdep,wdz,it,isub)
     JPO4(id)=stc*(fd1*PO41-wPO4d);  bPO4(id)=PO42
 
     !------------------------------------------------------------------
-    !sediment erosion: this part needs more documentation
+    !sediment erosion: this part needs revisit and more documentation (todo)
     !------------------------------------------------------------------
     eH2S(id)=0; eLPOC(id)=0;  eRPOC(id)=0
     if(ierosion>0.and.idry_e(id)/=1)then
@@ -256,8 +257,8 @@ subroutine sfm_calc(id,kb,tdep,wdz,it,isub)
 
       !compute depostion fraction: E/(k+W)
       edfrac=dfrac
-      if(dfrac(1)<0.d0) edfrac(1)=erate/(WSP(iRPOC)*dWS_POC(1)/max(1.d-7,wdz)+KP0(1)*exp(KTRM(1)*(wtemp-TRM(1))))
-      if(dfrac(2)<0.d0) edfrac(2)=erate/(WSP(iLPOC)*dWS_POC(2)/max(1.d-7,wdz)+KP0(2)*exp(KTRM(2)*(wtemp-TRM(2))))
+      if(dfrac(1)<0.d0) edfrac(1)=erate/(WSP(iLPOC)*dWS_POC(1)/max(1.d-7,wdz)+KC0(2)*exp(KTRM(2)*(wtemp-TRM(2))))
+      if(dfrac(2)<0.d0) edfrac(2)=erate/(WSP(iRPOC)*dWS_POC(2)/max(1.d-7,wdz)+KC0(1)*exp(KTRM(1)*(wtemp-TRM(1))))
 
       !compute erosion flux
       eH2S(id) =bH2S(id)*erate*ediso/(1.+bsolid(1)*bpieH2Ss)/2.0 !todo: 2.0 (S to O2) unnecessary 
@@ -277,20 +278,19 @@ subroutine sfm_calc(id,kb,tdep,wdz,it,isub)
   btemp(id)=btemp(id)+86400.d0*dtw*bdiff*(wtemp-btemp(id))/(dz**2.0)
 
   !check sediment concentrations
-  swild(1:42)=(/bPOC(:,id),bPON(:,id),bPOP(:,id),bNH4(id), &
+  swild(1:44)=(/bPOC(:,id),bPON(:,id),bPOP(:,id),bNH4(id), &
               & bNH4s(id),bNO3(id),bPO4(id),bH2S(id),bCH4(id),bPOS(id),bSA(id),bstc(id),bSTR(id),bThp(id),& 
-              & bTox(id),SOD(id),JNH4(id),JNO3(id),JPO4(id),JSA(id),JCOD(id),wTSS,wtemp,wsalt, &
-              & wPBS,wRPOC,wLPOC,wRPON,wLPON,wRPOP,wLPOP,wPO4,wNH4,wNO3, &
-              & wCOD,wDOX/)
-  snames(1:42)=(/'bPOC1','bPOC2','bPOC3','bPON1','bPON2','bPON3','bPOP1','bPOP2','bPOP3','bNH4 ', &
+              & bTox(id),wTSS,wsalt,wPBS(:),wRPOC,wLPOC,wRPON,wLPON,wRPOP,wLPOP,wPO4,wNH4,wNO3,wCOD,wDOX, &
+              & wtemp,SOD(id),JNH4(id),JNO3(id),JPO4(id),JSA(id),JCOD(id)/)
+  snames(1:44)=(/'bPOC1','bPOC2','bPOC3','bPON1','bPON2','bPON3','bPOP1','bPOP2','bPOP3','bNH4 ', &
                & 'bNH4s','bNO3 ','bPO4 ','bH2S ','bCH4 ','bPOS ','bSA  ','bstc ','bSTR ','bThp ', &
-               & 'bTox ','SOD  ','JNH4 ','JNO3 ','JPO4 ','JSA  ','JCOD ','wTSS ','wtemp','wsalt', &
-               & 'wPBS ','wRPOC','wLPOC','wRPON','wLPON','wRPOP','wLPOP','wPO4 ','wNH4 ','wNO3 ', &
-               & 'wCOD ','wDOX '/)
-  do i=1,22 !Note: sediment fluxes can be negative
+               & 'bTox ','wTSS ','wsalt','wPB1 ','wPB2 ','wPB3 ','wRPOC','wLPOC','wRPON','wLPON', &
+               & 'wRPOP','wLPOP','wPO4 ','wNH4 ','wNO3 ','wCOD ','wDOX ','wtemp','SOD  ','JNH4 ', &
+               & 'JNO3 ','JPO4 ','JSA  ','JCOD ' /)
+  do i=1,37 !Note: sediment fluxes can be negative
     if(swild(i)<0.d0.or.swild(i)/=swild(i)) then
       write(errmsg,*) 'Error in ICM SFM: id=',id,',',trim(adjustl(snames(i))),';', & 
-                     & (trim(adjustl(snames(j))),'=',swild(j),', ', j=1,42) 
+                     & (trim(adjustl(snames(j))),'=',swild(j),', ', j=1,44)
       call parallel_abort(errmsg)
     endif
   enddo 

@@ -104,7 +104,7 @@ subroutine ecosystem(it)
     do id=1,nea
       if(jdry==0.and.idry_e(id)==1.and.jmarsh==0) cycle
       !update parameter and variable values for current element
-      call update_vars(id,usf,wspd)
+      call update_vars(1,id,usf,wspd)
 
       !-----------------------------------------------------------------------------------
       !link ICM variables to SCHISM variables
@@ -137,10 +137,11 @@ subroutine ecosystem(it)
         !impose minimum values (note: these measures may cause mass inbalance in the system) 
         do m=1,ntrs_icm; wqc(m,k)=max(wqc(m,k),0.d0); enddo 
         do m=1,3; PBS(m,k)=max(PBS(m,k),PBmin(m)); enddo 
+        DIN(k)=NH4(k)+NO3(k)
        
         !temp,TSS; todo: TSS from inputs
         if(idry_e(id)==1) temp(k)=sum(airt1(elnode(1:i34(id),id)))/i34(id) !use air temp 
-        if(iKe==0) TSS(k)=(RPOC(k)+LPOC(k))*tss2c  !TSS values from POC
+        if(iKe==0.or.iKe==2) TSS(k)=(RPOC(k)+LPOC(k))*tss2c  !TSS values from POC
         if(iKe==1) then !TSS from 3D sediment model or from saved TSS
           TSS(k)=0; btau=0
 #if USE_SED
@@ -221,11 +222,13 @@ subroutine ecosystem(it)
       !----------------------------------------------------------------------------------
       !compute phytoplankton growth rate
       !----------------------------------------------------------------------------------
-      GP=0; rKC=0; rKN=0; rKP=0; rKHR=0; rDenit=0; rKCOD=0; fPN=1.0
+      GP=0; rKC=0; rKN=0; rKP=0; rKHR=0; rDenit=0; rKCOD=0; fPN=1.0; fS=1.0; fST=1.0; fC=1.0
       do k=kb+1,nvrt
+        if(any(KhN<=0.d0)) call parallel_abort('KhN must be positive')
+        if(any(KhP<=0.d0)) call parallel_abort('KhP must be positive')
         APB=sum(PBS(1:3,k)); mKhN=sum(KhN)/3.0; mKhP=sum(KhP)/3.0
         do i=1,3
-          fS=1.0; fST=1.0; fC=1.0;  xT=temp(k)-TGP(i)
+          xT=temp(k)-TGP(i)
           
           !limitation factors: T/N/P/Si/Sal/CO2
           fT(i,k)=exp(-max(-KTGP(i,1)*xT,KTGP(i,2)*xT)*abs(xT)) !temperature
@@ -307,7 +310,7 @@ subroutine ecosystem(it)
       if(iZB==1) call zoo_calc(kb,PR)
 
       !pH model
-      if(iPh==1) call ph_calc(id,kb,dz,usf,wspd,MT,GP,rKHR,rNit,fPN) 
+      if(iPh==1) call ph_calc(id,kb,dz,usf,wspd,MT,GP,rKHR,rNit,fPN,pH)
 
       !----------------------------------------------------------------------------------
       !surface and bottom flux
@@ -322,9 +325,9 @@ subroutine ecosystem(it)
         enddo
       endif
       if(dDOX>=0.d0) then
-         sflux(iDOX)=rKa*dDOX
+         sflux(iDOX)=sflux(iDOX)+rKa*dDOX
       else !for super-saturation
-         sflux(iDOX)=(rKa+WDOs*max(-dDOX,0.d0)/dz(nvrt))*dDOX
+         sflux(iDOX)=sflux(iDOX)+(rKa+WDOs*max(-dDOX,0.d0)/dz(nvrt))*dDOX
       endif
 
       !benthic fluxes from ICM_rad.th.nc
@@ -337,10 +340,10 @@ subroutine ecosystem(it)
 
       !sediment fluxes addition from SFM
       if(iSFM==1) then
-        !pH effect on sediment PO4 release
+        !pH effect on sediment PO4 release (note: this cause mass inbalance)
         if(iPh==1 .and.ppatch(id)/=0) then
-          JPO4(id)=max(JPO4(id)*exp(1.3*(PH(kb+1)-8.5)),0.02)
-          !BnPO4=max(BnPO4*exp(1.3d0*(PH(kb+1)-8.5)),0.02d0)
+          JPO4(id)=max(JPO4(id)*exp(1.3*(pH(kb+1)-8.5)),0.02)
+          !BnPO4=max(BnPO4*exp(1.3d0*(pH(kb+1)-8.5)),0.02d0)
           !nPO4=max(2.5d-3*(temp(kb+1)-0.0)/35.d0,0.d0);
         endif
 
@@ -443,8 +446,8 @@ subroutine ecosystem(it)
           dwqc(iSRPOP,k)=-rKSR(3)*SRPOP(k)
           do m=1,3
             dwqc(iSRPOC,k)=dwqc(iSRPOC,k)+FCP(m,4)*PR(m,k)+FCM(m,4)*MT(m,k)
-            dwqc(iSRPON,k)=dwqc(iSRPON,k)+FNP(m,5)*PR(m,k)+FNM(m,5)*MT(m,k)
-            dwqc(iSRPOP,k)=dwqc(iSRPOP,k)+FPP(m,5)*PR(m,k)+FPM(m,5)*MT(m,k)
+            dwqc(iSRPON,k)=dwqc(iSRPON,k)+n2c(m)*(FNP(m,5)*PR(m,k)+FNM(m,5)*MT(m,k))
+            dwqc(iSRPOP,k)=dwqc(iSRPOP,k)+p2c(m)*(FPP(m,5)*PR(m,k)+FPM(m,5)*MT(m,k))
           enddo
         endif !iSRM=1
       enddo !k
@@ -610,7 +613,7 @@ subroutine silica_calc(id,kb,PR,MT,GP)
 
 end subroutine silica_calc
 
-subroutine ph_calc(id,kb,dz,usf,wspd,MT,GP,rKHR,rNit,fPN)
+subroutine ph_calc(id,kb,dz,usf,wspd,MT,GP,rKHR,rNit,fPN,pH)
 !--------------------------------------------------------------------------------------
 !PH model; concentration unit is mg/l
 !mole weight: CACO3=100.086; CA=40.078; C=12.011; O=15.999
@@ -621,15 +624,15 @@ subroutine ph_calc(id,kb,dz,usf,wspd,MT,GP,rKHR,rNit,fPN)
   use icm_mod
   implicit none
   integer, intent(in) :: id,kb
-  real(rkind),intent(in) :: dz(nvrt),usf,wspd,MT(3,nvrt),GP(3,nvrt),rKHR(nvrt),rNit(nvrt),fPN(3,nvrt)
+  real(rkind),intent(in) :: dz(nvrt),usf,wspd,MT(3,nvrt),GP(3,nvrt),rKHR(nvrt),rNit(nvrt),fPN(3,nvrt),pH(nvrt)
 
   !local variables
   integer :: k,m
   real(rkind) :: T,xKCA,xKCACO3,rKa,pK0,rat,CO2sat
-  real(rkind) :: pH,CO2,CASat
+  real(rkind) :: CO2,CASat
  
   do k=kb+1,nvrt
-    call get_ph(temp(k),salt(k),TIC(k),ALK(k),pH,CO2,CAsat)
+    call get_ph(temp(k),salt(k),TIC(k),ALK(k),pH(k),CO2,CAsat)
 
     if(ppatch(id)/=0) then
       !pre-compute the dissolution terms
@@ -707,7 +710,7 @@ subroutine marsh_calc(id,kb,zid,vhtz,vLight)
   integer :: i,j,k,m,kv
   real(rkind) :: fR,fT,fST,fI,fN,fP,fDO,mLight,mtemp,msalt,rIK,Kd,xT,xS,vdc,drat,zv,zrat
   real(rkind),dimension(nmarsh) :: BMw,BMb,srat,orat
-  real(rkind) :: tdep,dz(nvrt),GP(nmarsh),MT(3,nmarsh)
+  real(rkind) :: tdep,dz(nvrt),GP(nmarsh),MT(nmarsh,3)
   real(rkind),pointer,dimension(:) :: vleaf,vstem,vroot
 
   !re-compute dz to ensure strict mass-conservation
@@ -945,28 +948,28 @@ subroutine sav_calc(id,kb,zid,shtz,tdep,sLight0)
 
   !local variables
   integer :: i,k
-  real(rkind) :: drat,srat,leafC,stemC,xT,mLight,rIK,Ns,Ps,fT,fI,fN,fP,zm,rm,sFCPm(4)
+  real(rkind) :: drat,leafC,stemC,xT,mLight,rIK,Ns,Ps,fT,fI,fN,fP,zm,rm,sFCPm(4)
   real(rkind) :: sfPN,sfPNb,sfPPb,leaf0,stem0,TB,MT0(4),BM,BMb,sfT,sfI,sfN,sfP,s
   real(rkind) :: efT,eKd,efI,efN,efP,efEP,eGP,eMT,ePR,efPN,zEP0,eMT0,DOsat,T,tmp
-  real(rkind),dimension(nvrt) :: sLight,dz,zleaf,zstem,GP,MT1,MT2,zEP
+  real(rkind),dimension(nvrt) :: sLight,dz,zleaf,zstem,GP,MT1,MT2,zEP,srat
   real(rkind),pointer :: sleaf,sstem,sroot,tuber,Hs
 
   !pre-proc
   sleaf=>sav(1,id); sstem=>sav(2,id); sroot=>sav(3,id); tuber=>sav(4,id); Hs=>sht(id)
-  zleaf=0; zstem=0; dz=0; drat=1.0; leaf0=0; stem0=0; zm=minval(dp(elnode(1:i34(id),id)))
+  zleaf=0; zstem=0; dz=0; drat=1.0; srat=0.0; leaf0=0; stem0=0; zm=minval(dp(elnode(1:i34(id),id)))
   if(idry_e(id)==1) drat=0.0 !set water column contribution to zero
   do k=kb+1,nvrt; dz(k)=max(zid(k)-zid(k-1),0.d0); enddo !re-compute dz to ensure strict mass-conservation
   do k=nvrt,kb+1,-1 !use shallowest node for computing light condition
-    if((zid(nvrt)-zid(k))<=zm) then
+    if((k==nvrt).or.((zid(nvrt)-zid(k))<=zm)) then
       sLight(k)=sLight0(k)
     else
       sLight(k)=sLight(k+1)
     endif
   enddo
   do k=kb+1,nvrt !distribute sav biomass in the vertical
-    srat=max(min(shtz-zid(k-1),dz(k)),0.d0)/max(dz(k),1.d-12)
-    zleaf(k)=srat*sleaf/(Hs+1.d-12)
-    zstem(k)=srat*sstem/(Hs+1.d-12)
+    srat(k)=max(min(shtz-zid(k-1),dz(k)),0.d0)/max(dz(k),1.d-12)
+    zleaf(k)=srat(i)*sleaf/(Hs+1.d-12)
+    zstem(k)=srat(i)*sstem/(Hs+1.d-12)
   enddo
   if(shtz>zid(nvrt)) then !sav above water
     leaf0=max(sleaf-sum(zleaf*dz),0.d0)
@@ -986,12 +989,15 @@ subroutine sav_calc(id,kb,zid,shtz,tdep,sLight0)
       eGP=eGPM*efT*efI*min(efN,eFP)*efEP*zEP(k)
       eMT=eMTB*exp(eKTMT*(temp(k)-eTMT))*zEP(k)
       ePR=(ePRR*EP(id))*exp(eKTMT*(temp(k)-eTMT))*zEP(k)
-      if(k==nvrt) eMT0=eMTB*exp(eKTMT*(temp(k)-eTMT))*zEP0 !unit is g.m-2.day-1
-      zEP(k)=zEP(k)+(eGP-eMT-ePR)*dtw; zEP0=zEP0-eMT0*dtw
+      zEP(k)=zEP(k)+(eGP-eMT-ePR)*dtw; 
+      if(k==nvrt) then
+        eMT0=eMTB*exp(eKTMT*(temp(k)-eTMT))*zEP0 !unit is g.m-2.day-1
+        zEP0=zEP0-eMT0*dtw
+        eMT=eMT+eMT0/max(dz(k),1.d-5) !add the MT mass above water
+      endif
 
       !interaction with water column
-      efPN=(NH4(k)/(eKhN+NO3(k)))*(NO3(k)/(eKhN+NH4(k))+eKhN/(NH4(k)+NO3(k)))
-      if(k==nvrt) eMT=eMT+eMT0/max(dz(k),1.d-5) !add the MT mass above water
+      efPN=(NH4(k)/(eKhN+NO3(k)))*(NO3(k)/(eKhN+NH4(k))+eKhN/(NH4(k)+NO3(k)+1.d-10))
       sdwqc(iRPOC,k)=sFc*(eFCM(1)*eMT+eFCP(1)*ePR)
       sdwqc(iLPOC,k)=sFc*(eFCM(2)*eMT+eFCP(2)*ePR)
       sdwqc(iDOC,k) =sFc*(eFCM(3)*eMT+eFCP(3)*ePR)
@@ -1046,10 +1052,10 @@ subroutine sav_calc(id,kb,zid,shtz,tdep,sLight0)
     if(s<1.d-6) GP(k)=0.0 !turn off growth if maximum concentrations are reached
 
     !new concentration
-    zleaf(k)=zleaf(k)+(sFCPm(1)*(1.0-sFAM)*GP(k)-MT1(k)+TB/Hs)*dtw
+    zleaf(k)=zleaf(k)+(sFCPm(1)*(1.0-sFAM)*GP(k)-MT1(k)+srat(k)*TB/Hs)*dtw
     zstem(k)=zstem(k)+(sFCPm(2)*(1.0-sFAM)*GP(k)-MT2(k))*dtw
     if(k==nvrt) then !For SAV above water, only metabolism is allowed
-       leaf0=leaf0-MT0(1)*dtw
+       leaf0=leaf0-MT0(1)*dtw+(leaf0/sleaf)*TB*dtw
        stem0=stem0-MT0(2)*dtw
        sroot=sroot+(sFCPm(3)*(1.0-sFAM)*sum(GP((kb+1):nvrt)*dz((kb+1):nvrt))-MT0(3))*dtw
        tuber=tuber+(sFCPm(4)*(1.0-sFAM)*sum(GP((kb+1):nvrt)*dz((kb+1):nvrt))-MT0(4)-TB)*dtw
@@ -1075,26 +1081,26 @@ subroutine sav_calc(id,kb,zid,shtz,tdep,sLight0)
     if(k==nvrt) BM=BM+(MT0(1)+MT0(2))/max(dz(k),1.d-5)
 
     !nutrient preference
-    sfPN =(NH4(k)/(sKhN(1)+NO3(k)))*(NO3(k)/(sKhN(1)+NH4(k))+sKhN(1)/(NH4(k)+NO3(k)))
-    sfPNb=(bNH4(id)/sKhN(2))/(bNH4(id)/sKhN(2)+drat*(NH4(k)+NO3(k)/sKhN(1)))
-    sfPPb=(bPO4(id)/sKhP(2))/(bPO4(id)/sKhP(2)+drat*PO4d(k)/sKhP(1))
+    sfPN =(NH4(k)/(sKhN(1)+NO3(k)))*(NO3(k)/(sKhN(1)+NH4(k))+sKhN(1)/(NH4(k)+NO3(k)+1.d-10))
+    sfPNb=(bNH4(id)/sKhN(2))/(bNH4(id)/sKhN(2)+drat*(NH4(k)+NO3(k))/sKhN(1)+1.d-10)
+    sfPPb=(bPO4(id)/sKhP(2))/(bPO4(id)/sKhP(2)+drat*PO4d(k)/sKhP(1)+1.d-10)
     T=temp(k)+273.15d0; tmp=exp(-salt(k)*(0.017674d0-10.754d0/T+2140.7d0/T**2.d0))
     DOsat=exp(-139.34411d0+1.575701d5/T-6.642308d7/T**2.d0+1.2438d10/T**3.d0-8.621949d11/T**4.d0)*tmp
 
     !interaction with water column: nutrient uptake and metabolism from/to water
-    sdwqc(iRPOC,k)= sFc*sFCM(1)*BM
-    sdwqc(iLPOC,k)= sFc*sFCM(2)*BM
-    sdwqc(iDOC,k) = sFc*sFCM(3)*BM
-    sdwqc(iDOX,k) = sFc*o2c*(GP(k)-sFCM(4)*BM)
-    sdwqc(iRPON,k)= sFc*sn2c*sFNM(1)*BM
-    sdwqc(iLPON,k)= sFc*sn2c*sFNM(2)*BM
-    sdwqc(iDON,k) = sFc*sn2c*sFNM(3)*BM
-    sdwqc(iNH4,k) = sFc*sn2c*(sFNM(4)*BM-(1.0-sfPNb)*sfPN*GP(k))
-    sdwqc(iNO3,k) =-sFc*sn2c*(1.0-sfPNb)*(1.0-sfPN)*GP(k)
-    sdwqc(iRPOP,k)= sFc*sp2c*sFPM(1)*BM
-    sdwqc(iLPOP,k)= sFc*sp2c*sFPM(2)*BM
-    sdwqc(iDOP,k) = sFc*sp2c*sFPM(3)*BM
-    sdwqc(iPO4,k) = sFc*sp2c*(sFPM(4)*BM-(1.0-sfPPb)*GP(k))
+    sdwqc(iRPOC,k)=sdwqc(iRPOC,k) + sFc*sFCM(1)*BM
+    sdwqc(iLPOC,k)=sdwqc(iLPOC,k) + sFc*sFCM(2)*BM
+    sdwqc(iDOC,k) =sdwqc(iDOC,k)  + sFc*sFCM(3)*BM
+    sdwqc(iDOX,k) =sdwqc(iDOX,k)  + sFc*o2c*(GP(k)-sFCM(4)*BM)
+    sdwqc(iRPON,k)=sdwqc(iRPON,k) + sFc*sn2c*sFNM(1)*BM
+    sdwqc(iLPON,k)=sdwqc(iLPON,k) + sFc*sn2c*sFNM(2)*BM
+    sdwqc(iDON,k) =sdwqc(iDON,k)  + sFc*sn2c*sFNM(3)*BM
+    sdwqc(iNH4,k) =sdwqc(iNH4,k)  + sFc*sn2c*(sFNM(4)*BM-(1.0-sfPNb)*sfPN*GP(k))
+    sdwqc(iNO3,k) =sdwqc(iNO3,k)  - sFc*sn2c*(1.0-sfPNb)*(1.0-sfPN)*GP(k)
+    sdwqc(iRPOP,k)=sdwqc(iRPOP,k) + sFc*sp2c*sFPM(1)*BM
+    sdwqc(iLPOP,k)=sdwqc(iLPOP,k) + sFc*sp2c*sFPM(2)*BM
+    sdwqc(iDOP,k) =sdwqc(iDOP,k)  + sFc*sp2c*sFPM(3)*BM
+    sdwqc(iPO4,k) =sdwqc(iPO4,k)  + sFc*sp2c*(sFPM(4)*BM-(1.0-sfPPb)*GP(k))
     if(idry_e(id)==1) sdwqc=0 !reset to zero for dry condition
     if(sdwqc(iDOX,k)>0.d0.and.DOX(k)>DOsat) sdwqc(iDOX,k)=0.d0 !oxygen escapes as gas form
 
@@ -1108,8 +1114,8 @@ subroutine sav_calc(id,kb,zid,shtz,tdep,sLight0)
       sbNH4(id)=sFc*sn2c*sFNMb(4)*BMb
       sbPO4(id)=sFc*sp2c*sFPMb(4)*BMb
     endif
-    sbNH4(id)=sbNH4(id)-sFc*sfPNb*GP(k)*dz(k)
-    sbPO4(id)=sbPO4(id)-sFc*sfPPb*GP(k)*dz(k)
+    sbNH4(id)=sbNH4(id)-sFc*sn2c*sfPNb*GP(k)*dz(k)
+    sbPO4(id)=sbPO4(id)-sFc*sp2c*sfPPb*GP(k)*dz(k)
   enddo
 
   !update canopy height, and EP abundance
@@ -1275,7 +1281,7 @@ subroutine clam_calc(id,kb,wdz)
     cdwqc(iRPOP,kb+1)=-sum(cFc*PP(5)*Fr*CLAM(1:nclam,id))/wdz
     cdwqc(iNH4, kb+1)=sum(cFc*((ATFN-cn2c*GP)+cn2c*MT))/wdz
     cdwqc(iPO4, kb+1)=sum(cFc*((ATFP-cp2c*GP)+cp2c*MT))/wdz
-    cdwqc(iDOX, kb+1)=o2c*sum(cFc*((ATFC-GP)+MT))/wdz
+    cdwqc(iDOX, kb+1)=-o2c*sum(cFc*((ATFC-GP)+MT))/wdz
 
     !interaction with sediment layer
     cFPOC(id)=0; cFPON(id)=0; cFPOP(id)=0
