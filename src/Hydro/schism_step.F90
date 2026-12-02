@@ -10273,14 +10273,6 @@ real (rkind) :: aux                               ! ustar
       end if
 #endif
 
-!     Open new global output files and write header data
-!#ifdef OLDIO
-!      if(nc_out>0.and.mod(it,ihfskip)==0) then
-!        ifile=ifile+1  !output file #
-!        call fill_nc_header(1)
-!      endif !it==ifile*ihfskip
-!#endif
-
 !...  Station outputs
       if(iout_sta/=0.and.mod(it,nspool_sta)==0) then
         do j=1,nvar_sta !excluding zcor

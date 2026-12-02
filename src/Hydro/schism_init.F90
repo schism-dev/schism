@@ -5929,6 +5929,7 @@
           if(j/=NF90_NOERR) call parallel_abort('init: nc iths1')
           j=nf90_get_var(ncid2,mm,iths)
           if(j/=NF90_NOERR) call parallel_abort('init: nc iths2')
+          !ifile only used in OLDIO; scribe IO calculates this from time step
           j=nf90_inq_varid(ncid2, "ifile",mm)
           if(j/=NF90_NOERR) call parallel_abort('init: nc ifile1')
           j=nf90_get_var(ncid2,mm,ifile);
