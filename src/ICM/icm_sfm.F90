@@ -32,7 +32,7 @@ subroutine sfm_calc(id,kb,tdep,wdz,it,isub)
 
   !local variables
   integer :: i,j,k,m,ierr,iPBS(3)
-  real(rkind) :: stc,Kd,Kp,j1,j2,k1,k2,fd0,fd1,fd2,SA1,SA2,PO41,PO42
+  real(rkind) :: stc,Kd,Kp,j1,j2,k1,k2,fd0,fd1,fd2,SA1,SA2,PO41,PO42,rat
   real(rkind) :: wTSS,wtemp,wsalt,wPBS(3),wRPOC,wLPOC,wRPON,wLPON,wRPOP,wLPOP
   real(rkind) :: wSRPOC,wSRPON,wSRPOP,wPIP,wPO4,wNH4,wNO3,wDOX,wCOD,wSU,wSA,wPO4d,wPO4p,wSAd
   real(rkind) :: XJC,XJN,XJP,rKTC(3),rKTN(3),rKTP(3),rKTS,FPOC(3),FPON(3),FPOP(3),FPOS
@@ -73,7 +73,7 @@ subroutine sfm_calc(id,kb,tdep,wdz,it,isub)
   FPON(1)=FPON(1)+WSPn(iLPON)*wLPON
   FPOP(1)=FPOP(1)+WSPn(iLPOP)*wLPOP
   if(iSRM==1) then
-      bPO4(id)=bPO4(id)+dtw*WSPn(iPIP)*wPIP/dz !PIP contribution
+      if(idry_e(id)==0) bPO4(id)=bPO4(id)+dtw*WSPn(iPIP)*wPIP/dz !PIP contribution
       FPOC(2)=FPOC(2)+WSPn(iRPOC)*wRPOC !RPOM contribution
       FPON(2)=FPON(2)+WSPn(iRPON)*wRPON
       FPOP(2)=FPOP(2)+WSPn(iRPOP)*wRPOP
@@ -86,6 +86,9 @@ subroutine sfm_calc(id,kb,tdep,wdz,it,isub)
       FPON(m)=FPON(m)+WSPn(iRPON)*wRPON*bFNM(m)
       FPOP(m)=FPOP(m)+WSPn(iRPOP)*wRPOP*bFPM(m)
     enddo !m
+  endif
+  if(idry_e(id)==1) then !reset flux to zero under dry condition
+    FPOC=0.0; FPON=0.0; FPOP=0.0
   endif
 
   !------------------------------------------------------------------------
@@ -135,9 +138,9 @@ subroutine sfm_calc(id,kb,tdep,wdz,it,isub)
     wSU=SU(kb+1); wSA=SA(kb+1); wSAd=wSA/(1.0+KSAp*wTSS)!bottom water conc.
     FPOS=WSPn(iSU)*wSU+WSPn(iSA)*(wSA-wSAd)                 !depositional flux due to SU/SA
     do j=1,3; FPOS=FPOS+s2c(j)*WSPn(iPBS(j))*wPBS(j); enddo !depositional flux due to algae
-    if(idry_e(id)==1) then !dry condition
-      bPOS(id)=bPOS(id)+dtw*FPOS/dz
-    endif
+    !if(idry_e(id)==1) then !dry condition
+    !  bPOS(id)=bPOS(id)+dtw*FPOS/dz
+    !endif
   endif
 
   !------------------------------------------------------------------------
@@ -226,7 +229,7 @@ subroutine sfm_calc(id,kb,tdep,wdz,it,isub)
       bPOS(id)=bPOS(id)+dtw*((FPOS+bJPOSa)/dz-rKTS*max(bSIsat-fd2*bSA(id),0.d0)-bVb*bPOS(id)/dz) !update POS
       j1=0.0;  j2=rKTS*bSIsat*dz   !source terms 
       k1=0.0;  k2=rKTS*fd2*dz      !reaction rates
-      if(bSIsalt<(fd2*bSA(id)) then
+      if(bSIsat<(fd2*bSA(id))) then
          j2=0.d0; k2=0.d0
       endif
       call sfm_eq(1,SA1,SA2,wSAd,bSA(id),stc,Kd,Kp,fd1,fd2,j1,j2,k1,k2)
@@ -275,7 +278,7 @@ subroutine sfm_calc(id,kb,tdep,wdz,it,isub)
   endif !idry_e(id)
 
   !update sediment temperature
-  btemp(id)=btemp(id)+86400.d0*dtw*bdiff*(wtemp-btemp(id))/(dz**2.0)
+  rat=exp(-86400.d0*dtw*bdiff/dz**2); btemp(id)=wtemp+(btemp(id)-wtemp)*rat
 
   !check sediment concentrations
   swild(1:44)=(/bPOC(:,id),bPON(:,id),bPOP(:,id),bNH4(id), &

@@ -117,7 +117,7 @@ subroutine read_icm_param(imode)
     FNM=0; FPM=0; Nit=0; TNit=0; KTNit=0; KhDOn=0; KhNH4n=1e10; KhDOox=0; KhNO3dn=0; 
     KC0=0; KN0=0; KP0=0; KCalg=0; KNalg=0; KPalg=0; TRM=0; KTRM=0; KCD=0; TRCOD=0; KTRCOD=0;
     KhCOD=0; KhN=0; KhP=0; KhSal=0; c2chl=0; n2c=0; p2c=0; o2c=0;
-    o2n=0; dn2c=0; an2c=0; KhDO=0; KPO4p=0; KPO4s=0; KPO4TSS=0; WRea=0; WDOs=0; PBmin=0; dz_flux=0
+    o2n=0; dn2c=0; an2c=0; KhDO=0; KPO4p=0; KPO4s=0; KPO4TSS=0; WRea=0; WDOs=0; PBmin=0; dz_flux=1
     KSR0=0; TRSR=0; KTRSR=0; KhDOp=0
 
     !init. Silica module
@@ -595,7 +595,10 @@ subroutine update_icm_input(time)
           if(itmp/=npt) call parallel_abort('elements/=npt in ICM: '//trim(adjustl(fnames(n))))
           j=nf90_get_var(ncid,varid,elem_gb(1:npt), (/1/),(/npt/))
         endif
-        j=nf90_inq_varid(ncid, "time_step",varid); j=nf90_get_var(ncid,varid,mdt)
+        j=nf90_inq_varid(ncid, "time_step",varid)
+        if(j/=NF90_NOERR) call parallel_abort('Cannot find time_step'//trim(adjustl(fnames(n))))
+        j=nf90_get_var(ncid,varid,mdt)
+        if(j/=NF90_NOERR) call parallel_abort('Cannot read time_step'//trim(adjustl(fnames(n))))
         if(mdt<dt.or.mdt<0.d0) call parallel_abort(trim(adjustl(fnames(n)))//': wrong dt')
       endif !myrank=0
 

@@ -109,10 +109,10 @@ subroutine ecosystem(it)
       !-----------------------------------------------------------------------------------
       !link ICM variables to SCHISM variables
       !-----------------------------------------------------------------------------------
-      zid=0; dz=0
+      zid=0; dz=0; shtz=0
       if(jmarsh==1.or.jsav/=0) call get_canopy(id) !compute SAV/marsh canopy
       if(idry_e(id)==1) then
-        kb=nvrt-1; zid(1:(nvrt-1))=-dpe(id); dz(nvrt)=-dpe(id)+hmin  !assume a thin layer for dry condition
+        kb=nvrt-1; zid(1:kb)=-dpe(id); zid(nvrt)=zid(kb)+hmin; dz(nvrt)=hmin  !assume a thin layer for dry condition
       else
         kb=min(kbe(id),nvrt-1)                                 !kb  : bottom-level index
         do k=1,nvrt; zid(k)=ze(max(k,kb),id); enddo            !zid : zcoor of each level
@@ -182,7 +182,7 @@ subroutine ecosystem(it)
         aKe0=aKe0+sKeC*max(sht(id)-tdep,0.d0) !attenuation above water
       endif
       if(jmarsh==1.and.vpatch(id)==1) then
-        vKeC=vKe(:)*sum(vmarsh(:,1:2,id))/max(vht(:,id),1.d-5) !light attenuation (m-1)
+        vKeC=vKe(:)*sum(vmarsh(:,1:2,id),dim=2)/max(vht(:,id),1.d-5) !light attenuation (m-1)
         aKe0=aKe0+sum(vKec*max(vht(:,id)-tdep,0.d0)) !attenuation above water
         do m=1,nmarsh; vLight(m)=Light(nvrt)*exp(-sum(vKeC*max(vht(:,id)-vht(m,id),0.d0))); enddo !light@canopy
       endif
@@ -624,7 +624,8 @@ subroutine ph_calc(id,kb,dz,usf,wspd,MT,GP,rKHR,rNit,fPN,pH)
   use icm_mod
   implicit none
   integer, intent(in) :: id,kb
-  real(rkind),intent(in) :: dz(nvrt),usf,wspd,MT(3,nvrt),GP(3,nvrt),rKHR(nvrt),rNit(nvrt),fPN(3,nvrt),pH(nvrt)
+  real(rkind),intent(in) :: dz(nvrt),usf,wspd,MT(3,nvrt),GP(3,nvrt),rKHR(nvrt),rNit(nvrt),fPN(3,nvrt)
+  real(rkind),intent(out) :: pH(nvrt)
 
   !local variables
   integer :: k,m
@@ -778,10 +779,10 @@ subroutine marsh_calc(id,kb,zid,vhtz,vLight)
         vdwqc(iLPON,k)=vdwqc(iLPON,k)+sum(vn2c*srat*vFNM(:,2)*BMw)
         vdwqc(iDON,k) =vdwqc(iDON,k) +sum(vn2c*srat*vFNM(:,3)*BMw)
         vdwqc(iNH4,k) =vdwqc(iNH4,k) +sum(vn2c*srat*(vFNM(:,4)*BMw+drat*vFAM*GP))
-        vdwqc(iRPOP,k)=vdwqc(iRPOP,k)+sum(vp2c*srat*vFNM(:,1)*BMw)
-        vdwqc(iLPOP,k)=vdwqc(iLPOP,k)+sum(vp2c*srat*vFNM(:,2)*BMw)
-        vdwqc(iDOP,k) =vdwqc(iDOP,k) +sum(vp2c*srat*vFNM(:,3)*BMw)
-        vdwqc(iPO4,k) =vdwqc(iPO4,k) +sum(vp2c*srat*(vFNM(:,4)*BMw+drat*vFAM*GP))
+        vdwqc(iRPOP,k)=vdwqc(iRPOP,k)+sum(vp2c*srat*vFPM(:,1)*BMw)
+        vdwqc(iLPOP,k)=vdwqc(iLPOP,k)+sum(vp2c*srat*vFPM(:,2)*BMw)
+        vdwqc(iDOP,k) =vdwqc(iDOP,k) +sum(vp2c*srat*vFPM(:,3)*BMw)
+        vdwqc(iPO4,k) =vdwqc(iPO4,k) +sum(vp2c*srat*(vFPM(:,4)*BMw+drat*vFAM*GP))
       endif
     enddo !k
 
@@ -803,9 +804,6 @@ subroutine marsh_calc(id,kb,zid,vhtz,vLight)
     call get_canopy(id)
   elseif(vpatch(id)==1.and.jmarsh==2.and.idry_e(id)==0) then
     !currently, the sink due to marsh doesn't go to the sediment (todo) for this simple model
-    db_vdNO3(id)=0; db_vdDOX(id)=0; db_vdRPOC(id)=0; db_vdLPOC(id)=0; db_vdRPON(id)=0; db_vdLPON(id)=0
-    db_vdRPOP(id)=0; db_vdLPOP(id)=0; db_vdSRPOC(id)=0; db_vdSRPON(id)=0; db_vdSRPOP(id)=0; db_vdPIP(id)=0
-
     !apply wetland effect only only top vdz meters
     kv=kb+1; zv=0
     do k=nvrt,kb+1,-1
@@ -818,21 +816,32 @@ subroutine marsh_calc(id,kb,zid,vhtz,vLight)
 
     do k=kv,nvrt
       fT=exp(vKTw*(temp(k)-vRTw)); fDO=DOX(k)/(vKhDO+DOX(k))  !pre-compute
-      vdc=zrat*vKNO3*vAw*fT*NO3(k);  vdwqc(iNO3,k)=-vdc;  db_vdNO3(id)=db_vdNO3(id)+vdc*dz(k) !vdNO3: g.m-2.day
-      vdc=zrat*vAw*fDO*fT*vOCw;      vdwqc(iDOX,k)=-vdc;  db_vdDOX(id)=db_vdDOX(id)+vdc*dz(k)
-      vdc=zrat*vKPOM(iRPOC)*vAw*RPOC(k);  vdwqc(iRPOC,k)=-vdc;  db_vdRPOC(id)=db_vdRPOC(id)+vdc*dz(k)
-      vdc=zrat*vKPOM(iLPOC)*vAw*LPOC(k);  vdwqc(iLPOC,k)=-vdc;  db_vdLPOC(id)=db_vdLPOC(id)+vdc*dz(k)
-      vdc=zrat*vKPOM(iRPON)*vAw*RPON(k);  vdwqc(iRPON,k)=-vdc;  db_vdRPON(id)=db_vdRPON(id)+vdc*dz(k)
-      vdc=zrat*vKPOM(iLPON)*vAw*LPON(k);  vdwqc(iLPON,k)=-vdc;  db_vdLPON(id)=db_vdLPON(id)+vdc*dz(k)
-      vdc=zrat*vKPOM(iRPOP)*vAw*RPOP(k);  vdwqc(iRPOP,k)=-vdc;  db_vdRPOP(id)=db_vdRPOP(id)+vdc*dz(k)
-      vdc=zrat*vKPOM(iLPOP)*vAw*LPOP(k);  vdwqc(iLPOP,k)=-vdc;  db_vdLPOP(id)=db_vdLPOP(id)+vdc*dz(k)
+      vdwqc(iNO3,k) =-zrat*vKNO3*vAw*fT*NO3(k); vdwqc(iDOX,k) =-zrat*vAw*fDO*fT*vOCw; !vdNO3: g.m-2.day
+      vdwqc(iRPOC,k)=-zrat*vKPOM(iRPOC)*vAw*RPOC(k);   vdwqc(iLPOC,k)=-zrat*vKPOM(iLPOC)*vAw*LPOC(k)
+      vdwqc(iRPON,k)=-zrat*vKPOM(iRPON)*vAw*RPON(k);   vdwqc(iLPON,k)=-zrat*vKPOM(iLPON)*vAw*LPON(k)
+      vdwqc(iRPOP,k)=-zrat*vKPOM(iRPOP)*vAw*RPOP(k);   vdwqc(iLPOP,k)=-zrat*vKPOM(iLPOP)*vAw*LPOP(k)
       if(iSRM==1) then
-        vdc=zrat*vKPOM(iSRPOC)*vAw*SRPOC(k);  vdwqc(iSRPOC,k)=-vdc;  db_vdSRPOC(id)=db_vdSRPOC(id)+vdc*dz(k)
-        vdc=zrat*vKPOM(iSRPON)*vAw*SRPON(k);  vdwqc(iSRPON,k)=-vdc;  db_vdSRPON(id)=db_vdSRPON(id)+vdc*dz(k)
-        vdc=zrat*vKPOM(iSRPOP)*vAw*SRPOP(k);  vdwqc(iSRPOP,k)=-vdc;  db_vdSRPOP(id)=db_vdSRPOP(id)+vdc*dz(k)
-        vdc=zrat*vKPOM(iPIP)*vAw*PIP(k);      vdwqc(iPIP,k)  =-vdc;  db_vdPIP(id)  =db_vdPIP(id)  +vdc*dz(k)
+        vdwqc(iSRPOC,k)=-zrat*vKPOM(iSRPOC)*vAw*SRPOC(k);   vdwqc(iSRPON,k)=-zrat*vKPOM(iSRPON)*vAw*SRPON(k)
+        vdwqc(iSRPOP,k)=-zrat*vKPOM(iSRPOP)*vAw*SRPOP(k);   vdwqc(iPIP,k)  =-zrat*vKPOM(iPIP)*vAw*PIP(k)
       endif
     enddo
+
+    !debug
+    if(idbg(7)/=0) then
+      db_vdNO3(id)=0; db_vdDOX(id)=0; db_vdRPOC(id)=0; db_vdLPOC(id)=0; db_vdRPON(id)=0; db_vdLPON(id)=0
+      db_vdRPOP(id)=0; db_vdLPOP(id)=0; db_vdSRPOC(id)=0; db_vdSRPON(id)=0; db_vdSRPOP(id)=0; db_vdPIP(id)=0
+      do k=kv,nvrt
+        db_vdNO3(id)=db_vdNO3(id)-vdwqc(iNO3,k)*dz(k);    db_vdDOX(id)=db_vdDOX(id)-vdwqc(iDOX,k)*dz(k) !vdNO3: g.m-2.day
+        db_vdRPOC(id)=db_vdRPOC(id)-vdwqc(iRPOC,k)*dz(k); db_vdLPOC(id)=db_vdLPOC(id)-vdwqc(iLPOC,k)*dz(k)
+        db_vdRPON(id)=db_vdRPON(id)-vdwqc(iRPON,k)*dz(k); db_vdLPON(id)=db_vdLPON(id)-vdwqc(iLPON,k)*dz(k)
+        db_vdRPOP(id)=db_vdRPOP(id)-vdwqc(iRPOP,k)*dz(k); db_vdLPOP(id)=db_vdLPOP(id)-vdwqc(iLPOP,k)*dz(k)
+        if(iSRM==1) then
+          db_vdSRPOC(id)=db_vdSRPOC(id)-vdwqc(iSRPOC,k)*dz(k); db_vdSRPON(id)=db_vdSRPON(id)-vdwqc(iSRPON,k)*dz(k)
+          db_vdSRPOP(id)=db_vdSRPOP(id)-vdwqc(iSRPOP,k)*dz(k); db_vdPIP(id)=db_vdPIP(id)-vdwqc(iPIP,k)*dz(k)
+        endif
+      enddo
+    endif
+
   endif !vpatch(id)
 end subroutine marsh_calc
 
@@ -882,7 +891,7 @@ subroutine zoo_calc(kb,PR)
   do k=kb+1,nvrt 
    !prey and normalized prey of zooplankton
    prey=(/ZBS(1:2,k),PBS(1:3,k),RPOC(k),LPOC(k),DOC(k)/)
-   do i=1,2; do j=1,8; nprey(j,i)=prey(j)/zKhG(j,i); enddo; enddo
+   do i=1,2; do j=1,8; nprey(j,i)=prey(j)/max(zKhG(j,i),1.d-6); enddo; enddo
 
    !zooplankton predation rate: zBG(prey=1:8,ZB=1:2)
    do i=1,2
@@ -926,7 +935,7 @@ subroutine zoo_calc(kb,PR)
      do j=1,2 !ZB
        if(m<=3) zdC(m,k)=zdC(m,k)+zFCP(m)*((1.0-zAG)*(1.0-zRG)*sum(zBG(1:2,j))+fishZ(j)+zMR(j)) !ZB=>ZB, Fish=>ZB, ZB mortality
        if(m==3) zdC(m,k)=zdC(m,k)+(zFCM(j)+(1.0-zFCM(j))*zKhDO(j)/(DOX(k)+zKhDO(j)))*zMT(j) !ZB metabolism
-       if(m==1) zdDOX(k)=zdDOX(k)-o2c*((1.0-zFCM(j))*DOX(k)/(DOX(k)+zKhDO(1)))*zMT(j)         !ZB metabolism
+       if(m==1) zdDOX(k)=zdDOX(k)-o2c*((1.0-zFCM(j))*DOX(k)/(DOX(k)+zKhDO(j)))*zMT(j)         !ZB metabolism
 
        zdN(m,k)=zdN(m,k)+zFNP(m)*zn2c(j)*((1.0-zAG*(1.0-zRG))*sum(zBG(1:2,j))+fishZ(j)+zMR(j))+zFNM(j,m)*zn2c(j)*zMT(j) !ZB=>ZB, Fish=>ZB, ZB mortality, ZB metabolism
        zdP(m,k)=zdP(m,k)+zFPP(m)*zp2c(j)*((1.0-zAG*(1.0-zRG))*sum(zBG(1:2,j))+fishZ(j)+zMR(j))+zFPM(j,m)*zp2c(j)*zMT(j) !ZB=>ZB, Fish=>ZB, ZB mortality, ZB metabolism
@@ -968,8 +977,8 @@ subroutine sav_calc(id,kb,zid,shtz,tdep,sLight0)
   enddo
   do k=kb+1,nvrt !distribute sav biomass in the vertical
     srat(k)=max(min(shtz-zid(k-1),dz(k)),0.d0)/max(dz(k),1.d-12)
-    zleaf(k)=srat(i)*sleaf/(Hs+1.d-12)
-    zstem(k)=srat(i)*sstem/(Hs+1.d-12)
+    zleaf(k)=srat(k)*sleaf/(Hs+1.d-12)
+    zstem(k)=srat(k)*sstem/(Hs+1.d-12)
   enddo
   if(shtz>zid(nvrt)) then !sav above water
     leaf0=max(sleaf-sum(zleaf*dz),0.d0)
@@ -983,10 +992,10 @@ subroutine sav_calc(id,kb,zid,shtz,tdep,sLight0)
       !limiting factors
       xT=temp(k)-eTGP; efT=exp(-max(-eKTGP(1)*xT,eKTGP(2)*xT)*abs(xT)) !T.
       mLight=sLight(k)*(1.0-exp(-eKd))/max(eKd,1.d-5); efI=mLight/sqrt(mLight*mLight+rIK*rIK+1.d-8) !Light
-      efN=(NH4(k)+NO3(k))/(eKhN+NH4(k)+NO3(k)); efP=PO4(k)/(eKhP+PO4(k)) !N,P
+      efN=(NH4(k)+NO3(k))/(eKhN+NH4(k)+NO3(k)); efP=PO4d(k)/(eKhP+PO4d(k)) !N,P
 
       !growth, metabolism, predation
-      eGP=eGPM*efT*efI*min(efN,eFP)*efEP*zEP(k)
+      eGP=eGPM*efT*efI*min(efN,efP)*efEP*zEP(k)
       eMT=eMTB*exp(eKTMT*(temp(k)-eTMT))*zEP(k)
       ePR=(ePRR*EP(id))*exp(eKTMT*(temp(k)-eTMT))*zEP(k)
       zEP(k)=zEP(k)+(eGP-eMT-ePR)*dtw; 
@@ -1255,7 +1264,7 @@ subroutine clam_calc(id,kb,wdz)
 
       !update clam biomass
       if(CLAM(i,id)<clamm(i,1)) then !reach minimum biomass conc.
-        MT(i)=0.0; RT(i)=0.0; RT(i)=0.0; HST(i)=0.0
+        MT(i)=0.0; RT(i)=0.0; PR(i)=0.0; HST(i)=0.0
       elseif (CLAM(i,id)>clamm(i,2)) then !reach maximum biomass conc.
         Fr(i)=0.0; GP(i)=0.0; TFC(i)=0.0; TFN(i)=0.0; TFP(i)=0.0; ATFC(i)=0.0; ATFN(i)=0.0; ATFP(i)=0.0
       endif
@@ -1286,9 +1295,9 @@ subroutine clam_calc(id,kb,wdz)
     !interaction with sediment layer
     cFPOC(id)=0; cFPON(id)=0; cFPOP(id)=0
     do i=1,nclam
-      cFPOC(id)=cFPOC(id)+sum(cFc(i)*((1-cIF(i))+(1.0-calpha(i,1:5))*cIF(i))*Fr(i)*CLAM(i,id)*PC(1:5))+sum(cFc(i)*(RT+PR))
-      cFPON(id)=cFPON(id)+sum(cFc(i)*((1-cIF(i))+(1.0-calpha(i,1:5))*cIF(i))*Fr(i)*CLAM(i,id)*PN(1:5))+sum(cFc(i)*cn2c(i)*(RT+PR))
-      cFPOP(id)=cFPOP(id)+sum(cFc(i)*((1-cIF(i))+(1.0-calpha(i,1:5))*cIF(i))*Fr(i)*CLAM(i,id)*PP(1:5))+sum(cFc(i)*cp2c(i)*(RT+PR))
+      cFPOC(id)=cFPOC(id)+sum(cFc(i)*((1-cIF(i))+(1.0-calpha(i,1:5))*cIF(i))*Fr(i)*CLAM(i,id)*PC(1:5))+cFc(i)*(RT(i)+PR(i))
+      cFPON(id)=cFPON(id)+sum(cFc(i)*((1-cIF(i))+(1.0-calpha(i,1:5))*cIF(i))*Fr(i)*CLAM(i,id)*PN(1:5))+cFc(i)*cn2c(i)*(RT(i)+PR(i))
+      cFPOP(id)=cFPOP(id)+sum(cFc(i)*((1-cIF(i))+(1.0-calpha(i,1:5))*cIF(i))*Fr(i)*CLAM(i,id)*PP(1:5))+cFc(i)*cp2c(i)*(RT(i)+PR(i))
     enddo !i
   endif !iClam
 end subroutine clam_calc
