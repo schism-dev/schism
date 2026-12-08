@@ -68,7 +68,7 @@ p.schism='/sciclone/data10/wangzg/schism'  #SCHISM repository
 #databases
 p.bdir='/sciclone/data10/wangzg/CBP/database/'         #MBM database dir
 p.MBM_init  = p.bdir+'MBM_init.npz'                    #MBM database: multiple datasets
-p.source    = p.bdir+'load_p7_v8.npz'                  #CBP watershed sources
+p.source    = p.bdir+'load_p7_v9.npz'                  #CBP watershed sources
 p.atmdep    = p.bdir+'atm_p7_v1.npz'                   #CBP atmospheric deposition
 p.hycom     = p.bdir+'hycom_dist.nc'                   #HYCOM database
 p.sflux     = p.bdir+'sflux_ERA5'                      #sflux database
@@ -108,7 +108,7 @@ for fname in p.flag:
 if p.base is not None: [copy2(i,os.path.basename(i)) for i in r_[glob(p.base+'/run.schism'),glob(p.base+'/pschism_*')]]
 
 #add hydro output for ICM offline mode; add istation.in
-if p.flag['ICM'] in [10,20]: fn='hydro_out'; [os.remove(fn) if fexist(fn) else '']; os.symlink(relpath(p.hydro_out),fn)
+if p.flag['ICM'] in [10,20]: fn='hydro_out'; [os.remove(fn) if fexist(fn) else '']; os.symlink(p.hydro_out,fn)
 if p.flag['ICM']!=0: schism_bpfile(*M.station_xyz.T,M.station_name).save('istation.in')
 
 #create outputs directory
@@ -324,7 +324,7 @@ fname='watertype.gr3'
 if p.flag[fname]!=0:
    print('writing '+fname)
    vi=M.f2(gd.xy,value=M.watertype.clip(1,8) if p.flag[fname]==1 else M.watertype.clip(1,7))
-   gd.save(fname,value=vi.round().astype('int'),outfmt='{:d}')
+   gd.save(fname,value=round(vi).astype('int'),outfmt='{:d}')
 
 fname='diffmin.gr3'
 if p.flag[fname]==1:
@@ -839,7 +839,7 @@ svars=['temp','salt','clay1','clay2','silt','sand','PB1','PB2','PB3','RPOC','LPO
        'RPON','LPON','DON','NH4','NO23','RPOP','LPOP','DOP','PO4','COD','DO','SRPOC','SRPON','SRPOP','PIP']
 
 #partitioning coefficients for each river basin
-c2chl=array([0.075,0.06,0.06]); n2c=array([0.167,0.167,0.167]); p2c=array([0.0125,0.022,0.0125]) #convert ratios
+c2chl=array([0.075,0.06,0.06]); n2c=array([0.167,0.167,0.167]); p2c=array([0.009,0.009,0.009]) #convert ratios
 rivers= ['general','susquehanna','potomac','choptank','james','york','rappahannock','patuxent','chester']; nr=len(rivers)
 vsstc = [2.5,       2.5,          2.5,      2.5,       2,5,    2.5,   2.5,           2.5,       2.5]
 c2n   = [8,         8,            8,        8,         8,      8,     8,             6.0,       6.0]
@@ -849,10 +849,10 @@ fRPOC = [0.35,      0.35,         0.35,     0.35,      0.35,   0.35,  0.35,     
 fDON  = [0.7,       0.6,          0.74,     0.67,      0.79,   0.79,  0.64,          0.74,      0.54]
 fLPON = [0.15,      0.15,         0.15,     0.15,      0.15,   0.15,  0.15,          0.15,      0.15]
 fRPON = [0.45,      0.45,         0.45,     0.45,      0.45,   0.45,  0.45,          0.45,      0.45]
-fDOP  = [0.35,      0.35,         0.35,     0.355,     0.39,   0.484, 0.228,         0.308,     0.261]
-fLPOP = [0.30,      0.3,          0.30,     0.30,      0.30,   0.3,   0.30,          0.30,      0.30]
-fRPOP = [0.4,       0.4,          0.4,      0.4,       0.4,    0.4,   0.40,          0.4,       0.40]
-fPIP  = [0.6,       0.58,         0.47,     0.7,       0.6,    0.6,   0.6,           0.6,       0.6]
+fDOP  = [0.35,      0.15,         0.35,     0.355,     0.39,   0.484, 0.228,         0.308,     0.261]
+fLPOP = [0.30,      0.15,         0.30,     0.30,      0.30,   0.3,   0.30,          0.30,      0.30]
+fRPOP = [0.4,       0.65,         0.4,      0.4,       0.4,    0.4,   0.40,          0.4,       0.40]
+fPIP  = [0.6,       0.2,          0.47,     0.7,       0.6,    0.6,   0.6,           0.6,       0.6]
 fPB1  = [0.1,       0.1,          0.1,      0.1,       0.1,    0.1,   0.1,           0.1,       0.1]
 fPB2  = [0.9,       0.9,          0.9,      0.9,       0.9,    0.9,   0.9,           0.9,       0.9]
 fPB3  = [0.01,      0.01,         0.01,     0.01,      0.01,   0.01,  0.01,          0.01,      0.01]
@@ -881,7 +881,6 @@ if p.flag[fname]==1 and ('p7' in p.source):
           return P
 
       #get boundary elem: (be, bn, bxy) are boundary elem, side_node,side_xy
-      if not hasattr(gd,'isdel'): gd.compute_side(1)
       fp=pindex(gd.isdel[:,1]==-1); be=gd.isdel[fp,0]; bn=gd.isidenode[fp]; bxy0=gd.xy[bn].mean(axis=1)
       bxy=vstack([r_[gd.xy[bn[i]],ones([1,2])*nan] for i in arange(len(be))])
 
@@ -941,7 +940,10 @@ if p.flag[fname]==1 and ('p7' in p.source):
 
    for id, sname in enumerate(C.sname): #each watershed
        river=C.river[id];  rid=rivers.index(river) if (river in rivers) else 0
-       for n,[rat,eid] in enumerate(zip(C.srat[id],C.eid[id])): #each element
+       #for n,[rat,eid] in enumerate(zip(list(C.srat[id]),C.eid[id])): #each element
+       srats=C.srat[id]; eids=C.eid[id]
+       if isinstance(srats,float): srats=[srats]
+       for n,[rat,eid] in enumerate(zip(srats,eids)): #each element
           #flow, temp, salt
           flowi=C.flow[id,fpn]*rat
           temp=C.wtmp[id,fpn]*flowi*86.4;  DOX=C.doxx[id,fpn]*flowi*86.4 #treat the units as mg/L
@@ -965,8 +967,13 @@ if p.flag[fname]==1 and ('p7' in p.source):
 
           #compute phosphorus
           ORGP=C.orgp[id,fpn]*rat+C.pipx[id,fpn]*rat-p2c[0]*PB1-p2c[1]*PB2-p2c[2]*PB3; ORGP[ORGP<0]=0
-          DOP=fDOP[rid]*ORGP; POP=ORGP-DOP; PIP=fPIP[rid]*POP
-          RPOP=(1-fPIP[rid])*fRPOP[rid]*POP; LPOP=(1-fPIP[rid])*fLPOP[rid]*POP; SRPOP=(1-fPIP[rid])*POP-RPOP-LPOP
+          if river=='susquehanna':
+             DOP=fDOP[rid]*ORGP; vm=0.03*flowi*86.4; fp=DOP>vm; DOP[fp]=vm[fp]
+             POP=ORGP-DOP; PIP=fPIP[rid]*POP; vm=0.03*flowi*86.4; fp=PIP>vm; PIP[fp]=vm[fp]; POP=POP-PIP
+             RPOP=fRPOP[rid]*POP; LPOP=fLPOP[rid]*POP; SRPOP=POP-RPOP-LPOP
+          else:
+             DOP=fDOP[rid]*ORGP; POP=ORGP-DOP; PIP=fPIP[rid]*POP
+             RPOP=(1-fPIP[rid])*fRPOP[rid]*POP; LPOP=(1-fPIP[rid])*fLPOP[rid]*POP; SRPOP=(1-fPIP[rid])*POP-RPOP-LPOP
 
           #special treatment for susquehanna flow
           if river=='susquehanna':
