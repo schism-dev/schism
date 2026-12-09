@@ -1324,7 +1324,7 @@
 !        WRITE(300,*) '   ', IP, ' HS=', HS, ' BRCR=', BRCR
 
            IF (ETOT .GT. EMAX) THEN
-             if(myrank==0) WRITE(300,*) '   break XP=', XP(IP)
+!             if(myrank==0) WRITE(300,*) '   break XP=', XP(IP)
              RATIO = EMAX/ETOT
              AC2(:,:,IP) = RATIO * ACLOC(:,:)
              AC1(:,:,IP) = RATIO * ACLOC(:,:)
