@@ -20,27 +20,27 @@
   ibc = 0 !Baroclinic option
   ibtp = 1 
 
-  rnday = 30 !total run time in days
+  rnday = 360 !total run time in days
   dt = 100. !Time step in sec
 
 ! Grid for WWM (USE_WWM)
   msc2 = 24     !same as msc in .nml ... for consitency check between SCHISM and WWM
-  mdc2 = 30     !same as mdc in .nml
+  mdc2 = 24     !same as mdc in .nml
 
 ! Define # of tracers in tracer modules (if enabled)
   ntracer_gen = 2 !user defined module (USE_GEN)
   ntracer_age = 4 !age calculation (USE_AGE). Must be =2*N where N is # of age tracers
-  sed_class = 1 !SED3D (USE_SED)
+  sed_class = 3 !SED3D (USE_SED)
   eco_class = 27 !EcoSim (USE_ECO): must be between [25,60]
 
-! # of vertical bins in vegetation module (used only if iveg/=0)
+! # of vertical bins in vegetation module (used only if iveg/=0), not compatable with sLEAF
   nbins_veg_vert = 1
   
 ! # of marsh types (used only if USE_MARSH)
-  nmarsh_types = 2
-
+  nmarsh_types = 4
+  woo_num = 3
 ! Global output controls
-  nspool = 36 !output step spool
+  nspool = 18 !output step spool
   ihfskip = 864 !stack spool; every ihfskip steps will be put into 1_*, 2_*, etc...
 /
 
@@ -88,9 +88,9 @@
   loadtide_coef = 0.1 !only used if iloadtide=2,3 (for '3', the default should be 0.12)
 
 ! Starting time
-  start_year = 2017 !int
-  start_month = 4 !int
-  start_day = 1 !int
+  start_year = 2004 !int
+  start_month = 01 !int
+  start_day = 01 !int
   start_hour = 0 !double
   utc_start = 0 !double
 
@@ -100,7 +100,7 @@
 ! Notes for lon/lat: make sure hgrid.ll and grid in sflux are consistent in 
 ! longitude range!
 !-----------------------------------------------------------------------
-  ics = 1 !Coordinate option
+  ics = 2 !Coordinate option
 
 !-----------------------------------------------------------------------
 ! Hotstart option. 0: cold start; 1: hotstart with time reset to 0; 2: 
@@ -122,7 +122,7 @@
 ! Main ramp option
 !-----------------------------------------------------------------------
   dramp = 1. !ramp-up period in days for b.c. etc (no ramp-up if <=0)
-  drampbc = 0. !ramp-up period in days for baroclinic force
+  drampbc = 1. !ramp-up period in days for baroclinic force
 
 !-----------------------------------------------------------------------
 ! Method for momentum advection. 0: ELM; 1: upwind (not quite working yet)
@@ -173,7 +173,7 @@
 !-----------------------------------------------------------------------
 ! Implicitness factor (0.5<thetai<=1).
 !-----------------------------------------------------------------------
-  thetai = 0.6 
+  thetai = 1 
 
 !-----------------------------------------------------------------------
 ! Wave coupling option. If USE_WWM, this will be overruled by WWM's .nml.
@@ -198,13 +198,13 @@
 ! force expression.
 ! To get SCHISM-only result withno feedback from WWM, compile without WWM.
 !-----------------------------------------------------------------------
-  icou_elfe_wwm = 0 
-  nstep_wwm = 1  !call WWM every this many time steps 
+  icou_elfe_wwm = 1 
+  nstep_wwm = 4  !call WWM every this many time steps 
   iwbl = 0 !wave boundary layer formulation (used only if USE_WMM and 
            !icou_elfe_wwm/=0 and nchi=1. If icou_elfe_wwm=0, set iwbl=0): 
            !1-modified Grant-Madsen formulation; 2-Soulsby (1997)
   hmin_radstress = 1. !min. total water depth used only in radiation stress calculation [m]
-  drampwafo = 0.      !ramp-up period in days for the wave forces (no ramp-up if <=0)
+  drampwafo = 1.      !ramp-up period in days for the wave forces (no ramp-up if <=0)
   turbinj = 0.15      !% of depth-induced wave breaking energy injected in turbulence 
                       !(default: 0.15 (15%), as proposed by Feddersen, 2012)
   turbinjds = 1.0     !% of wave energy dissipated through whitecapping injected in turbulence 
@@ -321,7 +321,7 @@
 ! the latitude specified in CPP projection ('sfea0') is used. If ncor=1 and ics=2,
 ! Coriolis is calculated from local latitude, and 'sfea0' is not used.
 !-----------------------------------------------------------------------
-  ncor = 0 !should usually be 1 if ics=2
+  ncor = 1 !should usually be 1 if ics=2
   rlatitude = 46 !if ncor=-1
   coricoef = 0 !if ncor=0
 
@@ -472,7 +472,7 @@
   eps2_tvd_imp = 1.e-14  
 
   !Optional hybridized ELM transport for efficiency
-  ielm_transport = 0 !1: turn on 
+  ielm_transport = 1 !1: turn on 
   max_subcyc = 10 !used only if ielm_transport/=0. Max # of subcycling per time step in transport allowed
 
   !if itr_met = 4, the following parameters are needed
@@ -524,11 +524,11 @@
 ! If iwind_form=-3, the stress is calculated according to the param. of Donelan et al. (1993) based on the wave age.
 ! In all cases, if USE_ICE the stress in ice-covered portion is calculated by ICE routine.
 !-----------------------------------------------------------------------
-  nws = 0 
-  wtiminc = 150. !time step (sec) for atmos. forcing. Default: same as dt
-  drampwind = 1. !ramp-up period in days for wind (no ramp-up if <=0)
+  nws = 2 
+  wtiminc = 3600. !time step (sec) for atmos. forcing. Default: same as dt
+  drampwind = 2. !ramp-up period in days for wind (no ramp-up if <=0)
   iwindoff = 0 !needed only if nws/=0; '1': needs windfactor.gr3
-  iwind_form = 1 !needed if nws/=0
+  iwind_form = -1 !needed if nws/=0
   model_type_pahm=10 !only used if nws=-1: hurricane model type (1: Holland; 10: GAHM)
 
 !-----------------------------------------------------------------------
@@ -537,7 +537,7 @@
 ! in this case, ihconsv must =1; ihconsv=1 needs nws=2,4.
 ! i_hmin_airsea_ex, i_hmin_salt_ex: on/off flag for shallow treatment (if total depth <hmin_airsea_ex etc)
 !-----------------------------------------------------------------------
-  ihconsv = 0 !heat exchange option
+  ihconsv = 1 !heat exchange option
 !  isconsv = 0 !evaporation/precipitation model
   i_hmin_airsea_ex = 1 ! no effect if ihconsv=0 
   hmin_airsea_ex = 0.2 ![m], no effect if ihconsv=0 
@@ -565,7 +565,7 @@
 ! itur=4 requires building with GOTM (input in gotmturb.nml). In this case, mid, stab are not used. 
 !-----------------------------------------------------------------------
   itur = 0 !Default: 0
-  dfv0 = 1.e-2 !needed if itur=0
+  dfv0 = 1.e-4 !needed if itur=0
   dfh0 = 1.e-4 !needed if itur=0
   mid = 'KL' !needed if itur=3,5. Use KE if itur=5 
   stab = 'KC' !needed if itur=3 or 5. Use 'GA' if turb_met='MY'; otherwise use 'KC'. 
@@ -644,8 +644,8 @@
 ! If error occurs like 'bktrk_subs: overflow' or 'MAIN: nbtrk > mxnbt'
 ! gradually increasing these will solve the problem
 !-----------------------------------------------------------------------
-  s1_mxnbt = 0.5
-  s2_mxnbt = 3.5
+  s1_mxnbt = 1.5
+  s2_mxnbt = 7.5
 
 !-----------------------------------------------------------------------
 ! Flag for harmonic analysis for elevation. If used , need to turn on USE_HA
@@ -661,7 +661,7 @@
 ! Output file flux.out will be appended on ihot=2.
 ! iflux=1: basic output; =2: more elaborate outputs
 !-----------------------------------------------------------------------
-  iflux = 0
+  iflux = 1
 
 !-----------------------------------------------------------------------
 ! Flag to choose FIB model for bacteria decay (used with USE_FIB)
@@ -673,45 +673,151 @@
   flag_fib = 1
 
 !----------------------------------------------------------------------
-! Marsh model parameters (only if USE_MARSH is on, and in this case
-! iveg must = 0, vegetation assignment is element based
+! sLEAF Model Required Parameters 
+! only if USE_MARSH is on, iveg must = 0, vegetation assignment is element based
 !
 !----------------------------------------------------------------------
-  slr_rate = 120.             !sea-level rise rate in mm/yr, times morphological acceleration if used
+! Basic Inputs
+  slr_rate = 1.1			!sea-level rise rate in mm/yr, times morphological acceleration if used
+  !nmarsh_types = 4		!# of marsh types
+  !veg_class = 1,1,1,1		!(1:nmarsh_types) 1=marsh,2=mangrove mainstem, 3=mangrove pneumatophores
+
 
 ! Veg physical parameters
-  veg_di0 = 0.1,0.1             !(1:nmarsh_types) [m]; diamters for each marsh type
-  veg_h0 = 0.1,0.1              ![m] heights for each marsh type
-  veg_nv0 = 0.1,0.1             ![m^-2] density for each marsh type
-  veg_cd0 = 1.,1.               ![-] form drag coefficients for each marsh type
+  veg_di0 =  0.002, 0.004, 0.0012, 0.0023             !(1:nmarsh_types) [m]; diamters for each marsh type
+  veg_h0 = 0.1278, 0.2225, 0.2247, 0.162              ![m] heights for each marsh type
+  veg_nv0 = 2140, 2140, 6473, 4644             ![m^-2] density for each marsh type
+  veg_cd0 = 1.13, 1.13, 1.13, 1.13               ![-] form drag coefficients for each marsh type
 
-! Marsh spread options
-  marshspread_opt= 1            !1=spread to any elevation within range, 2=spread only adjacent
+! Veg spread Options
+  marshspread_opt= 1            !1=spread to any elevation within range, 2=spread only adjacent elements, 3=spread to elements within x m
+  
   !marshspread_opt=1 ONLY, ranges must not overlap
-  opt2_max = 1,2                !For each marsh class, maximum vertical extent [m] 
-  opt2_min = 0,1               !For each marsh class, minimum vertical extent [m]
+  opt2_max = -1.95, -2.32, -3.0264, -3.3164              !For each marsh class, maximum vertical extent [m] 
+  opt2_min = -2.32, -3.0264, -3.3164, -3.72            !For each marsh class, minimum vertical extent [m]
+  
   !marshspread_opt=2 ONLY
-  age_marsh_min = 1             ![days] min marsh age threshold of surrounding cells to allow migration.
+  age_marsh_min = 0.1           ![days] min marsh age threshold of surrounding cells to allow migration.
 
-! Marsh Growth Options
-  marsh_grow_opt=4 		!1=no value until marsh is mature,2= linear growth,3= exponential grow,4= immediately mature
+
+! Veg Growth Options
+  marsh_grow_opt=3 		!1=no value until marsh is mature,2= linear growth,3= asymptotic exponential grow,4= immediately mature, 
+				!5= growth table (veg_growth.in for each marsh class)
   marsh_maturity_days = 90	!Time [days] it takes for marsh to reach maturity
-  imarsh_death_lag= 0 		!Lag time [days] for marsh to attempt to establish again in an element after mortality
-  veg_morph_time= 0 		!Time [days] until marsh model begins (spin up time)
-  create_marsh_min = 0 	        ![m] minimum elevation marsh can exist
-  create_marsh_max = 2 	![m] maximum elevation marsh can exist
+  create_marsh_min = -3.72 	![m] minimum elevation all veg classes can be created
+  create_marsh_max = -1.95 	![m] maximum elevation all veg classes can created
 
-! Marsh Mortality Options
-  drown_marsh = 3,3. 		![m] depth at which marsh will be drowned
-  veg_morph_time= 0             !Time [days] until marsh that rely on averages begins (inundation %, average bed shear stress) 
-  shear_opt = 1			!1 = Average bed shear stress while element is wet, 2=critical bed shear stress
-  marsh_tau_thresh_pa = 0.3 	!bed shear stress [Pa] required to kill mature plants
-  kill_tau_imm=0.15 		!bed shear stress [Pa] required to kill young vegetation
+! Veg Mortality - Depth
+  drown_marsh = -1.95,-1.95,-1.95,-1.95 		![m] bottom elevation at which marsh will be drowned
+
+!----------------------------------------------------------------------
+! sLEAF MODEL - Optional Parameters
+!
+!----------------------------------------------------------------------
+
+! Basic Inputs
+  veg_morph_time= 20             !Time [days] until marsh that rely on averages begins (inundation %, average bed shear stress) & marsh spread
+  imarsh_death_lag= 3           !Lag time [days] for marsh to attempt to establish again in an element after mortality
+
+! Veg Spread Options - Fruiting Window
+  fruiting_opt = 0              !0=Disabled,1=Enabled
+
+  fruiting_start_month = 12     ![month] date of start of window for spread
+  fruiting_start_day = 31       ![day] date of start of window for spread
+  fruiting_start_hour = 0       ![hour] date of start of window for spread
+
+  fruiting_end_month = 1        ![month] date of end of window for spread
+  fruiting_end_day = 1          ![day] date of end of window for spread
+  fruiting_end_hour = 12        ![hour] date of end of window for spread
+
+! Windows of Opportunity
+  woo_opt = 0                   !0=Disabled,1=Enabled
+
+  !woo_num = 3                   !number of window of opportunities
+  woo_stressor = 1,2,3          !Stress type - 1=inundation, 2=critical shear stress, 3=erosion (vertical elevation)
+  woo_limits = 0,0.1,0.05       !Based on woo_stressors inundation=leave blank - true/false if wet,critical shear stress=[Pa],erosion=[m]
+
+  woo_start_age = 0,2,3         !Start [days] window of opportunity
+  woo_end_age = 0.5,2,1         !End [days] window of opportunity
+
+
+! Veg Mortality - Bed Shear Stress
+  shear_opt = 1			!0= Disabled 1 = Average bed shear stress while element is wet, 2=critical bed shear stress
+  marsh_tau_thresh_pa = .3 	!bed shear stress [Pa] required to kill mature plants
+  kill_tau_imm=.15 		!bed shear stress [Pa] required to kill young vegetation
+
+! Veg Mortality - Erosion
   erosion_opt=1                 !0=Disabled,1=Enabled
   kill_dep_chg=0.05 		!depth of sediment loss [m] that kills young vegetation 
   kill_dep_chg_mature=0.15 	!depth of sediment loss [m] to kill mature vegetation
-  inundation_opt=0		!0=Disabled,1=Enabled
-  wet_thr = 0.8, 0.8		!% time inundated that results in mortality and lack of colonization
+
+! Veg Mortality - Inundation
+  inundation_opt=1		!0=Disabled,1=Enabled
+  wet_thr = .7,.7,.7,.7		!% time inundated that results in mortality and lack of colonization
+
+!----------------------------------------------------------------------
+! sLEAF MODEL - Recovery and Mortality
+!
+!----------------------------------------------------------------------
+
+! Veg Recovery & Mortality - Inundation
+  ram_inun_opt = 0		!0=Disabled,1=Enabled
+  ram_inun_elev = 0.5,0.5,1,1	![%] of stem height inundated to cause stress
+  ram_inun_t_stress = 1,2,1,1 	![days] time inundated to make stressed
+  ram_inun_t_mort = 2,3,1,1 	![days] time inundated to cause mortality
+  ram_inun_t_recov = 2,2,1,1 	![days] time without stress to return to healthy
+  ram_inun_p_recov = 1,1,1,1 	![days] if switching from stress to recov, add days
+  ram_inun_m_recov = 4,4,1,1 	![days] maximum time for recovery
+  ram_inun_r_recov = .75,.75,1,1 	![%] reduced growth factor if recovering
+
+! Veg Recovery & Mortality - Desiccation
+  ram_des_opt = 0		!0=Disabled,1=Enabled
+  ram_des_elev = 0.5,0.5,1,1        	![%] of stem height dry to cause stress
+  ram_des_t_stress = 1,2,1,1        	![days] time dry to make stressed
+  ram_des_t_mort = 2,3,1,1          	![days] time dry to cause mortality
+  ram_des_t_recov = 2,2,1,1         	![days] time without stress to return to healthy
+  ram_des_p_recov = 1,1,1,1        	![days] if switching from stress to recov, add days
+  ram_des_m_recov = 4,4,1,1         	![days] maximum time for recovery
+  ram_des_r_recov = .75,.75,1,1     	![%] reduced growth factor if recovering
+
+! Veg Recovery & Mortality - Burial
+  ram_bur_opt = 0		!0=Disabled,1=Enabled
+  ram_bur_elev = 0.5,0.5,1,1 	![%] of stem height burried for stress  
+  ram_bur_t_stress = 1,2,1,1         ![days] time dry to make stressed
+  ram_bur_t_mort = 2,3,1,1           ![days] time dry to cause mortality
+  ram_bur_t_recov = 2,2,1,1          ![days] time without stress to return to healthy
+  ram_bur_p_recov = 1,1,1,1          ![days] if switching from stress to recov, add days
+  ram_bur_m_recov = 4,4,1,1          ![days] maximum time for recovery
+  ram_bur_r_recov = .75,.75,1,1     	![%] reduced growth factor if recovering
+
+! Veg Mortality
+  mort_opt = 2		!1=Veg Never Removed,2=Veg removed after x days, 3=Veg of certain height remains
+  !Option 2 only
+  mort_stay = 0,0,0,0		![days] time until vegetation is removed
+  mort_h = 10,10,10,10		![m] stem 
+  
+! Veg Senescence
+  ram_sen_opt = 0		!0=Disabled,1=Enabled
+  ram_sen_max = 30,20,30,30		!Age [years] at which mortality occurs
+
+
+!----------------------------------------------------------------------
+! sLEAF MODEL - Mangrove Parameters
+!
+!----------------------------------------------------------------------
+  man_opt = 0		!0=Disabled,1=Enabled - mangrove class
+  man_class = 1,1,1,1	!1=Mangrove,2=Not Mangrove
+  
+! Veg Recovery & Mortality
+  ram_inun_height = 1,1,1,1	![m] if less < x m tall, stem height, if > x, pneumatophore height
+  ram_des_height = 1,1,1,1  ![m] if less < x m tall, stem height, if > x, pneumatophore height
+    
+
+! Mangrove - Pneumatophore Options
+!  pneum_expansion = 1 		!1=static distance
+!  pneum_max_dist = 10		!maximum distance [m] pneumatophore can spread from tree
+
+
 
 !----------------------------------------------------------------------
 ! Vegetation model - DO NOT use if using marsh model
@@ -725,7 +831,7 @@
 ! veg_vert_z(1:nbins_veg_vert+1) specify the distance from bed for each bin (ascending order starting from 0).
 ! iveg=2: flex vegeation using Ganthy (2011) fomulation
 !----------------------------------------------------------------------
-  iveg = 0 !on/off flag
+  iveg = 1 !on/off flag
   veg_vert_z = 0.,0.5 ![m] starting from 0.; used if iveg=1
   veg_vert_scale_cd = 1.,1. !scaling [-]; used if iveg=1
   veg_vert_scale_N = 1.,1. !scaling [-]; used if iveg=1
@@ -745,7 +851,6 @@
 !+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 !-----------------------------------------------------------------------
 ! Earth's radii at pole and equator (to define an ellipsoid)
-!-----------------------------------------------------------------------
   rearth_pole = 6378206.4
   rearth_eq = 6378206.4
 
@@ -991,9 +1096,9 @@
 !  iof_sed(5) = 0 !sand-waves roughness length (m) @elem (z0sw_elem) {sedRoughSandWave}  2D
 !  iof_sed(6) = 0 !wave-ripples roughness length @elem (m) (z0wr_elem) {sedRoughWaveRipple}  2D
 
-!  iof_sed(7) = 0 !bottom depth _change_ from init. condition (m) {sedDepthChange}  2D
+   iof_sed(7) = 1 !bottom depth _change_ from init. condition (m) {sedDepthChange}  2D
 !  iof_sed(8) = 0 ! Bed median grain size in the active layer (mm) {sedD50}  2D
-!  iof_sed(9) = 0 ! Bottom shear stress (Pa) {sedBedStress}  2D
+   iof_sed(9) = 1 ! Bottom shear stress (Pa) {sedBedStress}  2D
 !  iof_sed(10) = 0 ! Bottom roughness lenghth (mm) {sedBedRoughness}  2D
 !  iof_sed(11) = 0 ! sediment porosity in the top layer (-) {sedPorocity}  2D
 !  iof_sed(12) = 0 ! erosion flux for suspended transport (kg/m/m/s) {sedErosionalFlux}  2D
@@ -1098,11 +1203,24 @@
   iof_marsh(7) = 1 ! {MarshAge} Age of marsh elem [days]
   iof_marsh(8) = 1 ! {MarshDepChg} Sediment elevation change on marsh (m)
   iof_marsh(9) = 1 ! {MarshKillTrack} Records reason on marsh mortality
-!	MKT:1=inundation kill,3=erosion,4=erosion,5=shear stress,6=below minumum elevation  
+!	MKT:1=inundation kill,3=erosion,4=erosion,5=shear stress,6=below minumum elevation 
+!		7=woo wet,8=woo critical shear, 9=woo erosion
   iof_marsh(10) = 1 ! {MarshDeadTimer} Time [days] since vegetation mortality
   iof_marsh(11) = 1 ! {VegDrag} Vegetation Alpha [-]
-
-
+  
+  !RAM only options
+  iof_marsh(12) = 0 ! {MarshAgeRAM} returns age considering stunted growth
+  iof_marsh(13) = 0 ! (MarshAgeRAMdef} marsh age - marsh age ram
+  iof_marsh(14) = 0 ! {GrowthFactor} rate veg grows (1=normal growth,0=no growth)
+  iof_marsh(15) = 0 ! {BurialStress} Burial Stressor:  0=normal, 1=recovery, 2=stress, 3=mortality
+  iof_marsh(16) = 0 ! {InunStress} Inundation Stressor:  0=normal, 1=recovery, 2=stress, 3=mortality
+  iof_marsh(17) = 0 ! {DessStress} Desiccation Stressor:  0=normal, 1=recovery, 2=stress, 3=mortality
+  iof_marsh(18) = 0 ! {BurialStressTime} Accumulated burial stress
+  iof_marsh(19) = 0 ! {InunStressTime} Accumulated inundation stress
+  iof_marsh(20) = 0 ! {DesStressTime} Accumulated desiccation stress
+  iof_marsh(21) = 0 ! {BurialRecovery} Burial recovery progress
+  iof_marsh(22) = 0 ! {InunRecovery} Inundation recovery progress
+  iof_marsh(23) = 0 ! {DesRecovery} Desiccation recovery progress
 !-----------------------------------------------------------------------
 ! Ice module outputs (if USE_ICE is on)
 !-----------------------------------------------------------------------
@@ -1140,6 +1258,7 @@
 !  iof_ana(6) = 0 !\nabla \cdot (\mu \nabla u) [m/s/s] (horizontal momentum mixing) {horzontalViscosityX}  3D side
 !  iof_ana(7) = 0 !\nabla \cdot (\mu \nabla v) [m/s/s] {horzontalViscosityY}   3D side
 !  iof_ana(8) = 0 !-g/rho0* \int_z^\eta dr_dx dz  [m/s/s] (b-clinic gradient) {baroclinicForceX}  3D side
+!  iof_ana(9) = 0 !-g/rho0* \int_z^\eta dr_dy dz  [m/s/s] {baroclinicForceY}  3D side
 !  iof_ana(9) = 0 !-g/rho0* \int_z^\eta dr_dy dz  [m/s/s] {baroclinicForceY}  3D side
 !  iof_ana(10) = 0 !d (\nu du/dz)/dz [m/s/s] - no vegetation effects (vertical momentum mixing) {verticalViscosityX}  3D side
 !  iof_ana(11) = 0 !d (\nu dv/dz)/dz [m/s/s] - no vegetation effects {verticalViscosityY}  3D side

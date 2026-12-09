@@ -180,13 +180,18 @@
 #endif
 
 
+#ifdef USE_MARSH
+      integer ::  nnei, istart, iend, kk, ios
+      character(len=200000) :: line
+#endif
+
 #ifdef USE_OIL
 #endif
 
 !     Name list - Evan Adding here for param.nml
       integer :: ntracer_gen,ntracer_age,sed_class,eco_class !,flag_fib
       namelist /CORE/ipre,ibc,ibtp,ntracer_gen,ntracer_age,sed_class,eco_class, &
-     &nspool,ihfskip,msc2,mdc2,dt,rnday,nbins_veg_vert,nmarsh_types
+     &nspool,ihfskip,msc2,mdc2,dt,rnday,nbins_veg_vert,nmarsh_types,woo_num
 
       namelist /OPT/ gen_wsett,flag_fib,ics,rearth_pole,rearth_eq,indvel, &
      &imm,ibdef,ihot,ihydraulics,izonal5,slam0,sfea0,iupwind_mom,ihorcon, &
@@ -216,7 +221,16 @@
      &RADFLAG,niter_hdif,watertype_rr,watertype_d1,watertype_d2,veg_di0,veg_h0,veg_nv0,veg_cd0, &
      &drown_marsh,create_marsh_min,create_marsh_max,age_marsh_min,marshspread_opt,opt2_max,opt2_min,&
      &marsh_grow_opt,marsh_maturity_days,imarsh_death_lag,veg_morph_time,marsh_tau_thresh_pa,kill_tau_imm,&
-     &kill_dep_chg,kill_dep_chg_mature,wet_thr,shear_opt,erosion_opt,inundation_opt
+     &kill_dep_chg,kill_dep_chg_mature,wet_thr,shear_opt,erosion_opt,inundation_opt,fruiting_start_month,fruiting_start_day,&
+     &fruiting_start_hour,fruiting_end_month,fruiting_end_day,fruiting_end_hour,fruiting_opt,woo_opt,woo_stressor,&
+     &woo_limits,woo_start_age,woo_end_age,ram_inun_opt,ram_inun_elev,ram_inun_t_stress,ram_inun_t_mort,ram_inun_t_recov,&
+     &ram_inun_p_recov,ram_inun_m_recov,ram_inun_r_recov, &
+     &ram_des_opt,ram_des_elev,ram_des_t_stress,ram_des_t_mort, &
+     &ram_des_t_recov,ram_des_p_recov,ram_des_m_recov,ram_des_r_recov, &
+     &ram_bur_opt,ram_bur_elev,ram_bur_t_stress,ram_bur_t_mort, &
+     &ram_bur_t_recov,ram_bur_p_recov,ram_bur_m_recov,ram_bur_r_recov, &
+     &mort_opt,mort_stay,mort_h,ram_sen_opt,ram_sen_max, &
+     &man_opt,man_class,ram_inun_height,ram_des_height
 
      namelist /SCHOUT/nc_out,iof_hydro,iof_wwm,iof_gen,iof_age,iof_sed,iof_eco,iof_icm_core, &
      &iof_icm_silica,iof_icm_zb,iof_icm_ph,iof_icm_srm,iof_icm_sav,iof_icm_marsh,iof_icm_sfm, &
@@ -448,12 +462,21 @@
       if(iorder==0) then
         allocate(iof_hydro(40),iof_wwm(40),iof_gen(max(1,ntracer_gen)),iof_age(max(1,ntracer_age)),level_age(ntracer_age/2), &
      &iof_sed(3*sed_class+20),iof_eco(max(1,eco_class)),iof_icm_core(17),iof_icm_silica(2),iof_icm_zb(2),iof_icm_ph(4), &
-     &iof_icm_srm(4),iof_cos(20),iof_fib(5),iof_sed2d(14),iof_ice(10),iof_mice(10),iof_ana(20),iof_marsh(11),iof_dvd(max(1,ntrs(12))), &
+     &iof_icm_srm(4),iof_cos(20),iof_fib(5),iof_sed2d(14),iof_ice(10),iof_mice(10),iof_ana(20),iof_marsh(23),iof_dvd(max(1,ntrs(12))), &
       !dim of srqst7 increased to account for 2D elem/side etc
      &srqst7(nscribes+10),veg_vert_z(nbins_veg_vert+1),veg_vert_scale_cd(nbins_veg_vert+1), &
      &veg_vert_scale_N(nbins_veg_vert+1),veg_vert_scale_D(nbins_veg_vert+1), &
      &veg_di0(nmarsh_types),veg_h0(nmarsh_types),veg_nv0(nmarsh_types),veg_cd0(nmarsh_types),drown_marsh(nmarsh_types),&
-     &opt2_min(nmarsh_types),opt2_max(nmarsh_types),wet_thr(nmarsh_types),stat=istat)
+     &opt2_min(nmarsh_types),opt2_max(nmarsh_types),wet_thr(nmarsh_types),woo_stressor(woo_num),woo_limits(woo_num),&
+     &woo_start_age(woo_num),woo_end_age(woo_num),ram_inun_elev(nmarsh_types), ram_inun_t_stress(nmarsh_types), &
+     &ram_inun_t_mort(nmarsh_types), ram_inun_t_recov(nmarsh_types),ram_inun_p_recov(nmarsh_types),ram_inun_r_recov(nmarsh_types),&
+     &ram_inun_m_recov(nmarsh_types),ram_des_elev(nmarsh_types),ram_des_t_stress(nmarsh_types),&
+     & ram_des_t_mort(nmarsh_types),ram_des_p_recov(nmarsh_types),ram_des_m_recov(nmarsh_types),&
+     & ram_des_r_recov(nmarsh_types),ram_bur_elev(nmarsh_types),ram_bur_t_stress(nmarsh_types),&
+     & ram_bur_t_mort(nmarsh_types),ram_bur_t_recov(nmarsh_types),ram_bur_p_recov(nmarsh_types),&
+     & ram_bur_m_recov(nmarsh_types),ram_bur_r_recov(nmarsh_types), &
+     & mort_stay(nmarsh_types),mort_h(nmarsh_types),ram_sen_max(nmarsh_types),man_class(nmarsh_types),&
+     & ram_inun_height(nmarsh_types),ram_des_height(nmarsh_types),ram_des_t_recov(nmarsh_types),stat=istat)
         if(istat/=0) call parallel_abort('INIT: iof failure')
         srqst7(:)=MPI_REQUEST_NULL
         !Global output on/off flags
@@ -1183,13 +1206,11 @@
       endif
 
 #ifdef USE_MARSH
-
-      if(iveg/=0) call parallel_abort('INIT: Marsh module use marsh_init for vegetation extent, cannot use veg_*.gr3') 
+      !Evan revist
+      !if(iveg/=0) call parallel_abort('INIT: Marsh module use marsh_init for vegetation extent, cannot use veg_*.gr3') 
       !based
       if(create_marsh_min>create_marsh_max.or.age_marsh_min<0.d0) call parallel_abort('INIT: marsh_min>marsh_max')
       !SLR rate in mm/year
-      !Convert to m/s
-!      if(slr_rate<0) call parallel_abort('INIT: slr_rate<0')
       slr_rate=slr_rate*1.d-3/365.d0/86400.d0 !m/s
       !Marsh age does not work with hotstart!
       if(myrank==0) write(16,*)'Marsh model does not work when age is enabled; use cold start'
@@ -1509,12 +1530,28 @@
 
 #ifdef USE_MARSH
       !Evan changing how allocating works
-      allocate(imarsh(nea),ibarrier_m(nea),age_marsh(nea),tau_sum_wet(nea), &
+      allocate(imarsh(nea),ibarrier_m(nea),age_marsh(nea),age_marsh_ram(nea),tau_sum_wet(nea), &
         &nwet(nea),nwet_inun(nea),nt_inun(nea),marsh_ban(nea),marsh_ban_tau(nea),&
         &tmpout(nea),tau_max(nea),marsh_dep_chg(nea),marsh_ban_track(nea),&
-        imarsh_dead(nea),imarsh_dead_timer(nea),stat=istat)
+        &imarsh_dead(nea),imarsh_dead_timer(nea),ram_stressed_inun(nea), ram_recovery_inun(nea), &
+        &ram_inun_recov_add(nea), ram_inun_class(nea),ram_stressed_des(nea),ram_recovery_bur(nea),&
+        & ram_recovery_des(nea),ram_des_class(nea),ram_des_recov_add(nea),ram_bur_class(nea),&
+        & ram_stressed_bur(nea),growth_factor(nea),stat=istat)
+        ram_stressed_inun = 0.d0
+	growth_factor=1.d0
+        ram_recovery_inun = 0.d0
+        ram_inun_recov_add = 0.d0
+        ram_inun_class = 0
         marsh_ban_track=0
         tau_sum_wet = 0.d0
+	ram_stressed_des= 0.d0
+	ram_recovery_des= 0.d0
+	ram_des_class = 0
+	ram_des_recov_add = 0.d0
+	ram_bur_class = 0
+	ram_recovery_bur = 0.d0
+	ram_stressed_bur = 0.d0
+	ram_inun_class = 0 
         nwet = 0
         nwet_inun = 0
         nt_inun   = 0 !number of inundation time step
@@ -1526,8 +1563,51 @@
         imarsh_dead = 2 !2 indicates it was never marsh. 1 is dead and 0 is alive 
         imarsh_dead_timer=0 !array that tracks the time an element has dead marsh 
 
-      
       if(istat/=0) call parallel_abort('INIT: MARSH allocation failure')
+#endif
+
+#ifdef USE_MARSH
+      if(marshspread_opt==3) then
+
+        allocate(marsh_elem_owner(ne_global), marsh_elem_lid(ne_global), &
+                 marsh_elem_owner_lcl(ne_global), marsh_elem_lid_lcl(ne_global), stat=istat)
+        if(istat/=0) call parallel_abort('INIT: failed to allocate marsh element owner arrays')
+
+        marsh_elem_owner = -1
+        marsh_elem_lid = 0
+        marsh_elem_owner_lcl = -1
+        marsh_elem_lid_lcl = 0
+
+        do i = 1, ne
+          iegb = ielg(i)
+
+          if(iegb < 1 .or. iegb > ne_global) then
+            write(errmsg,*) 'INIT: bad ielg while building marsh owner table:', &
+                 myrank, i, iegb, ne_global
+            call parallel_abort(errmsg)
+          endif
+
+          marsh_elem_owner_lcl(iegb) = myrank
+          marsh_elem_lid_lcl(iegb) = i
+        enddo
+
+        call mpi_allreduce(marsh_elem_owner_lcl, marsh_elem_owner, ne_global, &
+             itype, MPI_MAX, comm, ierr)
+        if(ierr/=MPI_SUCCESS) call parallel_abort('INIT: marsh elem owner allreduce failed')
+
+        call mpi_allreduce(marsh_elem_lid_lcl, marsh_elem_lid, ne_global, &
+             itype, MPI_MAX, comm, ierr)
+        if(ierr/=MPI_SUCCESS) call parallel_abort('INIT: marsh elem lid allreduce failed')
+
+        if(myrank==0) then
+          if(count(marsh_elem_owner(1:ne_global) < 0) > 0) then
+            write(errmsg,*) 'INIT: some global elements missing marsh owner:', &
+                 count(marsh_elem_owner(1:ne_global) < 0), ne_global
+            call parallel_abort(errmsg)
+          endif
+        endif
+
+      endif !marshspread_opt==3
 #endif
 
 #ifdef USE_AGE
@@ -2262,14 +2342,80 @@
           imarsh(ie)=nint(buf3(i)) !itmp1
           ibarrier_m(ie)=nint(buf4(i)) !itmp2
           age_marsh(ie)=nint(buf5(i))
+	  age_marsh_ram(ie)=age_marsh(ie)
           if(ibarrier_m(ie)==1) imarsh(ie)=0
         endif
       enddo !i
 
-      !Mangrove - Distance Calculate Input to Arrays
-      !if(myrank==0 .and. mangrove==1) then
-      !  open(10,file=in_dir(1:len_in_dir)//'dist_table.in',status='old')
- 
+      !marsh spread opt by distance
+      if(marshspread_opt==3) then
+        allocate(dist_count(ne_global), stat=istat)
+        if(istat/=0) call parallel_abort('INIT: dist_count allocation failure')
+        !local allocation of variables
+        dist_count = 0
+        dist_npairs = 0
+        if(myrank==0) then
+          open(10,file=in_dir(1:len_in_dir)//'dist_table.in',status='old')
+          do
+            read(10,'(A)',iostat=ios) line
+            if(ios/=0) exit
+            if(len_trim(line)==0) cycle
+            if(line(1:1)=='#') cycle
+            !I hope iegb doesn't destory another section of schism
+            read(line,*) iegb, nnei !iegb is global element id, nnei # of neighboring elems
+            dist_count(iegb) = nnei
+            dist_npairs = dist_npairs + nnei
+          enddo
+          close(10)
+        endif
+      
+        call mpi_bcast(dist_npairs,1,itype,0,comm,istat) !tell all ranks about the new data
+        call mpi_bcast(dist_count,ne_global,itype,0,comm,istat)  
+
+        allocate(dist_start(ne_global), stat=istat)
+        if(istat/=0) call parallel_abort('INIT: dist_start allocation failure')
+      
+        dist_start(1) = 1
+        do i=2,ne_global
+          dist_start(i) = dist_start(i-1) + dist_count(i-1)
+        enddo 
+      
+        allocate(dist_elem(dist_npairs),dist_val(dist_npairs),stat=istat)
+        if(istat/=0) call parallel_abort('INIT: dist table allocation failure')
+
+        dist_elem = 0
+        dist_val = 0.d0
+
+        if(myrank==0) then
+          open(10,file=in_dir(1:len_in_dir)//'dist_table.in',status='old')
+          do
+            read(10,'(A)',iostat=ios) line
+            if(ios/=0) exit
+            if(len_trim(line)==0) cycle
+            if(line(1:1)=='#') cycle
+            read(line,*) iegb, nnei
+
+            if(iegb < 1 .or. iegb > ne_global) then
+              write(errmsg,*) 'INIT: bad source element in dist_table.in:', iegb
+              call parallel_abort(errmsg)
+            endif
+
+            if(nnei /= dist_count(iegb)) then
+              write(errmsg,*) 'INIT: bad neighbor count in dist_table.in:', iegb, nnei, dist_count(iegb)
+              call parallel_abort(errmsg)
+            endif
+
+            istart = dist_start(iegb)
+            iend = istart + nnei - 1
+
+            read(line,*) iegb, nnei, (dist_elem(kk), dist_val(kk), kk=istart,iend)
+         enddo
+         close(10)
+       endif
+       call mpi_bcast(dist_elem,dist_npairs,itype,0,comm,istat)
+       call mpi_bcast(dist_val,dist_npairs,rtype,0,comm,istat)
+     endif
+
 #endif      
 
 !... Read lat/lon for spectral spatial interpolation in WWM or WW3
@@ -6762,6 +6908,90 @@
         counter_out_name = counter_out_name + 1
         out_name(counter_out_name) = 'MarshDeadTimer'
         iout_23d(counter_out_name) = 1
+      endif
+
+      if(iof_marsh(12)==1) then
+        ncount_2delem = ncount_2delem + 1
+        counter_out_name = counter_out_name + 1
+        out_name(counter_out_name) = 'MarshAgeRAM'
+        iout_23d(counter_out_name) = 4
+      endif
+
+      if(iof_marsh(13)==1) then
+        ncount_2delem = ncount_2delem + 1
+        counter_out_name = counter_out_name + 1
+        out_name(counter_out_name) = 'MarshAgeRAMdef'
+        iout_23d(counter_out_name) = 4
+      endif
+
+      if(iof_marsh(14)==1) then
+        ncount_2delem = ncount_2delem + 1
+        counter_out_name = counter_out_name + 1
+        out_name(counter_out_name) = 'GrowthFactor'
+        iout_23d(counter_out_name) = 4
+      endif
+
+      if(iof_marsh(15)==1) then
+        ncount_2delem = ncount_2delem + 1
+        counter_out_name = counter_out_name + 1
+        out_name(counter_out_name) = 'BurialStress'
+        iout_23d(counter_out_name) = 4
+      endif
+
+      if(iof_marsh(16)==1) then
+        ncount_2delem = ncount_2delem + 1
+        counter_out_name = counter_out_name + 1
+        out_name(counter_out_name) = 'InunStress'
+        iout_23d(counter_out_name) = 4
+      endif
+
+      if(iof_marsh(17)==1) then
+        ncount_2delem = ncount_2delem + 1
+        counter_out_name = counter_out_name + 1
+        out_name(counter_out_name) = 'DessStress'
+        iout_23d(counter_out_name) = 4
+      endif
+
+      if(iof_marsh(18)==1) then
+        ncount_2delem = ncount_2delem + 1
+        counter_out_name = counter_out_name + 1
+        out_name(counter_out_name) = 'BurialStressTime'
+        iout_23d(counter_out_name) = 4
+      endif
+
+      if(iof_marsh(19)==1) then
+        ncount_2delem = ncount_2delem + 1
+        counter_out_name = counter_out_name + 1
+        out_name(counter_out_name) = 'InunStressTime'
+        iout_23d(counter_out_name) = 4
+      endif
+
+      if(iof_marsh(20)==1) then
+        ncount_2delem = ncount_2delem + 1
+        counter_out_name = counter_out_name + 1
+        out_name(counter_out_name) = 'DesStressTime'
+        iout_23d(counter_out_name) = 4
+      endif
+
+      if(iof_marsh(21)==1) then
+        ncount_2delem = ncount_2delem + 1
+        counter_out_name = counter_out_name + 1
+        out_name(counter_out_name) = 'BurialRecovery'
+        iout_23d(counter_out_name) = 4
+      endif
+
+      if(iof_marsh(22)==1) then
+        ncount_2delem = ncount_2delem + 1
+        counter_out_name = counter_out_name + 1
+        out_name(counter_out_name) = 'InunRecovery'
+        iout_23d(counter_out_name) = 4
+      endif
+
+      if(iof_marsh(23)==1) then
+        ncount_2delem = ncount_2delem + 1
+        counter_out_name = counter_out_name + 1
+        out_name(counter_out_name) = 'DesRecovery'
+        iout_23d(counter_out_name) = 4
       endif
 
 #endif

@@ -248,11 +248,31 @@
 
 !     variable used for w correction 
       real(rkind) :: wflux_correct, surface_flux_ratio
-
+!     mangrove addition Evan
+      integer :: local_nwild_count, global_nwild_count
 
 !#ifdef USE_WWM
 !      CHARACTER(LEN=3) :: RADFLAG
 !#endif /*USE_WWM*/
+
+
+#ifdef USE_MARSH
+      real(rkind) :: woo_end_age_max      
+      real(8) :: depth_avg
+      real(8) :: ram_inun_per
+      integer :: ram_inun_class_past       
+      integer :: marsh_max_send_req, marsh_max_recv_req
+      integer :: marsh_req_pos, marsh_req_egb, marsh_req_ie, marsh_req_owner
+      integer :: imarsh_jegb, imarsh_pos, irank_src
+      integer :: marsh_src_type
+      real(rkind) :: marsh_src_age
+      integer, allocatable :: marsh_req_send_count(:), marsh_req_recv_count(:)
+      integer, allocatable :: marsh_req_send_fill(:)
+      integer, allocatable :: marsh_req_send_buf(:,:), marsh_req_recv_buf(:,:)
+
+      integer, allocatable :: marsh_state_send_type(:,:), marsh_state_recv_type(:,:)
+      real(rkind), allocatable :: marsh_state_send_age(:,:), marsh_state_recv_age(:,:)
+#endif
 
 #ifdef USE_FABM
       real(rkind) :: tau_bottom_nodes(npa)
@@ -8189,9 +8209,48 @@
 #ifdef USE_MARSH
 !$OMP single
       slr_elev=slr_rate*time !additional surface elev(>=0) [m]
+      woo_end_age_max = maxval(woo_end_age(1:woo_num)) !woo time calculation
+      !option for fruiting window. Sets dates for each timestep. Can't be in init bc needs to update yearly
+      if(fruiting_opt==1) then
+        !i don't know why start_t1 doesn't work
+        model_start_jday = julian_day(start_year,start_month,start_day) + (start_hour + utc_start) / 24.d0
+        current_jday = model_start_jday + time / 86400.d0
+              
+        fruiting_year = start_year
+        !checks to switch year
+        do
+          next_year_start_jday = julian_day(fruiting_year + 1, 1, 1)
+          if (current_jday < next_year_start_jday) exit
+          fruiting_year = fruiting_year + 1
+        enddo
+        
+        !set julian date fruiting limit
+        fruiting_start_jday = julian_day(fruiting_year,fruiting_start_month, fruiting_start_day) + (fruiting_start_hour + utc_start) / 24.d0
+        fruiting_end_jday = julian_day(fruiting_year, fruiting_end_month, fruiting_end_day) + (fruiting_end_hour + utc_start) / 24.d0
+        
+        !within year case/does not cross new year
+        if (fruiting_end_jday > fruiting_start_jday) then
+          in_fruiting_window = current_jday >= fruiting_start_jday .and. current_jday <  fruiting_end_jday
+        !fruiting window crosses new year
+        else if (fruiting_end_jday < fruiting_start_jday) then
+          in_fruiting_window = current_jday >= fruiting_start_jday .or. current_jday <  fruiting_end_jday
+        !start==end theres never a fruiting year. Don't do this
+        else
+          in_fruiting_window = .false.
+        endif
+
+        !debug for fruiting window
+        !if (myrank == 0) then
+        !  write(16,'(A,F18.6,A,F18.6,A,F18.6,A,F18.6,A,I6,A,L1)') 'time_days=', time/86400.d0,' current_jday=', current_jday,' fruit_start=', fruiting_start_jday, &
+        !       ' fruit_end=', fruiting_end_jday, ' year=', fruiting_year, &' in_window=', in_fruiting_window
+        !endif
+      endif !if(fruiting_opt==1)
+
 !$OMP end single
 
+
 !$OMP do
+      
       do i=1,nea
         if(ibarrier_m(i)==1) imarsh(i)=0
         nwild(i)=imarsh(i) !save type before update
@@ -8200,11 +8259,234 @@
           imarsh_dead(i)=0 !change so marsh is alive
         endif
         if(imarsh_dead(i)==1) imarsh_dead_timer(i)=imarsh_dead_timer(i)+dt/86400.d0 !tracks how long marsh has been dead
-  
-        ! time change 
       enddo !i
 !$OMP end do
-!$OMP do PRIVATE(smax,smin,wet_frac,elem_tau_pa,tau_avg_wet,itype,ifl,tmp2,icount2,jj,j,m,nd,ie,max_dep_chg,elev_avg)
+
+! Exchange remote marsh source states needed by distance-based spreading.
+! This follows the hydraulics-style post send / post recv / waitall pattern.
+!$OMP master
+      if(marshspread_opt==3) then
+        ! Defensive cleanup
+        if(allocated(marsh_req_send_count)) deallocate(marsh_req_send_count)
+        if(allocated(marsh_req_recv_count)) deallocate(marsh_req_recv_count)
+        if(allocated(marsh_req_send_fill))  deallocate(marsh_req_send_fill)
+        allocate(marsh_req_send_count(0:nproc-1), marsh_req_recv_count(0:nproc-1), &
+                 marsh_req_send_fill(0:nproc-1), stat=istat)
+        if(istat/=0) call parallel_abort('STEP: marsh request count allocation failure')
+
+        marsh_req_send_count = 0
+        marsh_req_recv_count = 0
+        marsh_req_send_fill = 0
+
+        !------------------------------------------------------------
+        ! First pass: count remote element-state requests.
+        ! Each local non-marsh candidate may need nwild/age from
+        ! remote global elements listed in dist_table.
+        !------------------------------------------------------------
+        do i = 1, ne
+          if(ibarrier_m(i)==1) cycle
+          if(nwild(i)>0) cycle  ! already marsh at previous step
+
+          iegb = ielg(i)
+
+          do kk = dist_start(iegb), dist_start(iegb) + dist_count(iegb) - 1
+            imarsh_jegb = dist_elem(kk)
+
+            if(imarsh_jegb < 1 .or. imarsh_jegb > ne_global) cycle
+
+            marsh_req_owner = iegl(imarsh_jegb)%rank
+
+            if(marsh_req_owner /= myrank) then
+              marsh_req_send_count(marsh_req_owner) = marsh_req_send_count(marsh_req_owner) + 1
+            endif
+          enddo
+        enddo
+
+        !------------------------------------------------------------
+        ! Exchange request counts.
+        ! marsh_req_send_count(r): how many global element IDs I request from rank r
+        ! marsh_req_recv_count(r): how many global element IDs rank r requests from me
+        !------------------------------------------------------------
+        call mpi_alltoall(marsh_req_send_count,1,itype, &
+                          marsh_req_recv_count,1,itype, &
+                          comm,ierr)
+        if(ierr/=MPI_SUCCESS) call parallel_abort('STEP: marsh request count alltoall failed')
+        ! Defensive cleanup + size computation
+        if(allocated(marsh_req_send_buf)) deallocate(marsh_req_send_buf)
+        if(allocated(marsh_req_recv_buf)) deallocate(marsh_req_recv_buf)
+        marsh_max_send_req = max(1, maxval(marsh_req_send_count))
+        marsh_max_recv_req = max(1, maxval(marsh_req_recv_count))
+
+        allocate(marsh_req_send_buf(marsh_max_send_req, 0:nproc-1), &
+        marsh_req_recv_buf(marsh_max_recv_req, 0:nproc-1), &
+        marsh_srqst(0:nproc-1), marsh_rrqst(0:nproc-1), &
+        stat=istat)
+        if(istat/=0) call parallel_abort('STEP: marsh request buffer allocation failure')
+
+        marsh_req_send_buf = 0
+        marsh_req_recv_buf = 0
+        
+        !------------------------------------------------------------
+        ! Second pass: fill request buffers with global element IDs.
+        !------------------------------------------------------------
+        do i = 1, ne
+          if(ibarrier_m(i)==1) cycle
+          if(nwild(i)>0) cycle
+
+          iegb = ielg(i)
+
+          do kk = dist_start(iegb), dist_start(iegb) + dist_count(iegb) - 1
+            imarsh_jegb = dist_elem(kk)
+
+            if(imarsh_jegb < 1 .or. imarsh_jegb > ne_global) cycle
+
+            marsh_req_owner = iegl(imarsh_jegb)%rank
+
+            if(marsh_req_owner /= myrank) then
+              marsh_req_pos = marsh_req_send_fill(marsh_req_owner) + 1
+              marsh_req_send_buf(marsh_req_pos,marsh_req_owner) = imarsh_jegb
+              marsh_req_send_fill(marsh_req_owner) = marsh_req_send_fill(marsh_req_owner) + 1
+            endif
+          enddo
+        enddo
+
+        !------------------------------------------------------------
+        ! Send/receive requested global element IDs.
+        !------------------------------------------------------------
+        do i = 0, nproc-1
+          if(marsh_req_send_count(i) > 0) then
+            call mpi_isend(marsh_req_send_buf(1,i),marsh_req_send_count(i),itype, &
+                 i,711,comm,marsh_srqst(i),ierr)
+            if(ierr/=MPI_SUCCESS) call parallel_abort('STEP: marsh request send error')
+          else
+            marsh_srqst(i) = MPI_REQUEST_NULL
+          endif
+
+          if(marsh_req_recv_count(i) > 0) then
+            call mpi_irecv(marsh_req_recv_buf(1,i),marsh_req_recv_count(i),itype, &
+                 i,711,comm,marsh_rrqst(i),ierr)
+            if(ierr/=MPI_SUCCESS) call parallel_abort('STEP: marsh request recv error')
+          else
+            marsh_rrqst(i) = MPI_REQUEST_NULL
+          endif
+        enddo
+
+        call mpi_waitall(nproc,marsh_rrqst,rstat,ierr)
+        if(ierr/=MPI_SUCCESS) call parallel_abort('STEP: marsh request wait recv tag=711')
+
+        call mpi_waitall(nproc,marsh_srqst,sstat,ierr)
+        if(ierr/=MPI_SUCCESS) call parallel_abort('STEP: marsh request wait send tag=711')
+        ! Defensive cleanup
+        if(allocated(marsh_state_send_type)) deallocate(marsh_state_send_type)
+        if(allocated(marsh_state_recv_type)) deallocate(marsh_state_recv_type)
+        if(allocated(marsh_state_send_age))  deallocate(marsh_state_send_age)
+        if(allocated(marsh_state_recv_age))  deallocate(marsh_state_recv_age)
+        !------------------------------------------------------------
+        ! Pack responses.
+        ! For every global element another rank requested from me,
+        ! return nwild and age_marsh for that element.
+        !------------------------------------------------------------
+        allocate(marsh_state_send_type(max(1,maxval(marsh_req_recv_count)),0:nproc-1), &
+         marsh_state_recv_type(max(1,maxval(marsh_req_send_count)),0:nproc-1), &
+         marsh_state_send_age(max(1,maxval(marsh_req_recv_count)),0:nproc-1), &
+         marsh_state_recv_age(max(1,maxval(marsh_req_send_count)),0:nproc-1), &
+         stat=istat)
+        if(istat/=0) call parallel_abort('STEP: marsh state buffer allocation failure')
+
+        marsh_state_send_type = 0
+        marsh_state_recv_type = 0
+        marsh_state_send_age = 0.d0
+        marsh_state_recv_age = 0.d0
+
+        do i = 0, nproc-1
+          do marsh_req_pos = 1, marsh_req_recv_count(i)
+            marsh_req_egb = marsh_req_recv_buf(marsh_req_pos,i)
+
+            if(marsh_req_egb < 1 .or. marsh_req_egb > ne_global) then
+              write(errmsg,*) 'STEP: bad requested marsh elem:', myrank, i, marsh_req_egb
+              call parallel_abort(errmsg)
+            endif
+
+            if(iegl(marsh_req_egb)%rank /= myrank) then
+              write(errmsg,*) 'STEP: rank received marsh request for nonlocal elem:', &
+                   myrank, i, marsh_req_egb, iegl(marsh_req_egb)%rank
+              call parallel_abort(errmsg)
+            endif
+
+            marsh_req_ie = iegl(marsh_req_egb)%id
+
+            if(marsh_req_ie < 1 .or. marsh_req_ie > ne) then
+              write(errmsg,*) 'STEP: bad local elem for marsh request:', &
+                   myrank, marsh_req_egb, marsh_req_ie
+              call parallel_abort(errmsg)
+            endif
+
+            marsh_state_send_type(marsh_req_pos,i) = nwild(marsh_req_ie)
+            marsh_state_send_age(marsh_req_pos,i) = age_marsh(marsh_req_ie)
+          enddo
+        enddo
+
+        !------------------------------------------------------------
+        ! Send/receive marsh type responses.
+        !------------------------------------------------------------
+        do i = 0, nproc-1
+          if(marsh_req_recv_count(i) > 0) then
+            call mpi_isend(marsh_state_send_type(1,i),marsh_req_recv_count(i),itype, &
+                 i,712,comm,marsh_srqst(i),ierr)
+            if(ierr/=MPI_SUCCESS) call parallel_abort('STEP: marsh state type send error')
+          else
+            marsh_srqst(i) = MPI_REQUEST_NULL
+          endif
+
+          if(marsh_req_send_count(i) > 0) then
+            call mpi_irecv(marsh_state_recv_type(1,i),marsh_req_send_count(i),itype, &
+                 i,712,comm,marsh_rrqst(i),ierr)
+            if(ierr/=MPI_SUCCESS) call parallel_abort('STEP: marsh state type recv error')
+          else
+            marsh_rrqst(i) = MPI_REQUEST_NULL
+          endif
+        enddo
+
+        call mpi_waitall(nproc,marsh_rrqst,rstat,ierr)
+        if(ierr/=MPI_SUCCESS) call parallel_abort('STEP: marsh state type wait recv tag=712')
+
+        call mpi_waitall(nproc,marsh_srqst,sstat,ierr)
+        if(ierr/=MPI_SUCCESS) call parallel_abort('STEP: marsh state type wait send tag=712')
+
+        !------------------------------------------------------------
+        ! Send/receive marsh age responses.
+        !------------------------------------------------------------
+        do i = 0, nproc-1
+          if(marsh_req_recv_count(i) > 0) then
+            call mpi_isend(marsh_state_send_age(1,i),marsh_req_recv_count(i),rtype, &
+                 i,713,comm,marsh_srqst(i),ierr)
+            if(ierr/=MPI_SUCCESS) call parallel_abort('STEP: marsh state age send error')
+          else
+            marsh_srqst(i) = MPI_REQUEST_NULL
+          endif
+
+          if(marsh_req_send_count(i) > 0) then
+            call mpi_irecv(marsh_state_recv_age(1,i),marsh_req_send_count(i),rtype, &
+                 i,713,comm,marsh_rrqst(i),ierr)
+            if(ierr/=MPI_SUCCESS) call parallel_abort('STEP: marsh state age recv error')
+          else
+            marsh_rrqst(i) = MPI_REQUEST_NULL
+          endif
+        enddo
+
+        call mpi_waitall(nproc,marsh_rrqst,rstat,ierr)
+        if(ierr/=MPI_SUCCESS) call parallel_abort('STEP: marsh state age wait recv tag=713')
+
+        call mpi_waitall(nproc,marsh_srqst,sstat,ierr)
+        if(ierr/=MPI_SUCCESS) call parallel_abort('STEP: marsh state age wait send tag=713')
+
+      endif
+!$OMP end master
+
+!$OMP barrier
+!$OMP do PRIVATE(smax,smin,wet_frac,elem_tau_pa,tau_avg_wet,itype,ifl,tmp2,icount2,jj,j,m,nd,ie,max_dep_chg,elev_avg,kk,imarsh_jegb,iegb,imarsh_pos,irank_src,&
+!$OMP& marsh_src_type,marsh_src_age,woo_phase_active, woo_failed,depth_avg,ram_inun_per,ram_inun_class_past,&
+!$OMP& ram_des_per,ram_des_class_past,ram_grow_fac_bur,ram_grow_fac_inun,ram_grow_fac_des)
       do i=1,ne
         if(ibarrier_m(i)==1) cycle
         !if(time_stamp<veg_morph_time*86400) cycle
@@ -8220,7 +8502,7 @@
         !not barrier
         smax=maxval(dp(elnode(1:i34(i),i)))+slr_elev !max depth with SLR
         smin=minval(dp(elnode(1:i34(i),i)))+slr_elev !min depth
-        elev_avg = sum(dp(elnode(1:i34(i),i))) / 3 + slr_elev
+        elev_avg = sum(dp(elnode(1:i34(i),i))) / 3 + slr_elev !CHECK IF CORRECT SOMETIME
         !---Calculate max shear stress and prep storage
         elem_tau_pa = 0.d0
         do jj = 1, i34(i)
@@ -8277,123 +8559,318 @@
         !--- kill immature marsh if bed stress > threshold during the maturation window
         if(nwild(i)>0) then !marsh elem (was marsh in previous step)
 #ifdef USE_SED
-        !To do: combine all these ifs into one. keepng them apart for ez disabling for now 
-        !gates for each marsh type. Waits to kill marsh to allow for warm up
-        if(imarsh(i)>0 .and. time_stamp>veg_morph_time*86400) then
-                if (wet_frac>wet_thr(imarsh(i)).and.inundation_opt==1) then 
-                        imarsh(i)=0
-                        age_marsh(i)=0.d0
-                        tau_sum_wet(i)=0.d0
-                        nwet(i)=0
+        
+        !check if in WOO, if so, ignore for other steps
+        woo_phase_active = .false.
+        woo_failed=.false.
+        if(woo_opt==1 .and. imarsh(i)>0) then
+                if(age_marsh(i)<=woo_end_age_max) then
+                        woo_phase_active = .true. 
+                endif
+        endif
+        
+        if(.not. woo_phase_active .and. imarsh(i)>0) then
+                if(imarsh(i)>0 .and. time_stamp>veg_morph_time*86400) then !added gate for average
+                        if (wet_frac>wet_thr(imarsh(i)).and.inundation_opt==1) then 
+                                imarsh(i)=0
+				age_marsh_ram(i)=0
+                                age_marsh(i)=0.d0
+                                tau_sum_wet(i)=0.d0
+                                nwet(i)=0
+                                marsh_dep_chg(i)=0.d0
+                                marsh_ban_track(i)=1
+                                imarsh_dead(i)=1
+                                !can add more logic here to reset indundation tracker
+                                cycle
+                        endif
+                endif
+
+                ! kill young marsh if average bed shear stress too high
+                if (age_marsh(i) < marsh_maturity_days .and. tau_avg_wet  > kill_tau_imm .and. shear_opt==1 .and. time_stamp>veg_morph_time*86400) then
+                        imarsh(i)    = 0
+                        age_marsh(i) = 0.d0
+			age_marsh_ram(i)=0
+                        tau_sum_wet(i) = 0.d0
+                        nwet(i)= 0
                         marsh_dep_chg(i)=0.d0
-                        marsh_ban_track(i)=1
                         imarsh_dead(i)=1
-                        !can add more logic here to reset indundation tracker
+                        marsh_ban_track(i)=5
+                        cycle
+                endif
+
+
+                !Kill if too much sediment has been lost. Reset counters
+                if (kill_dep_chg < marsh_dep_chg(i) .and. age_marsh(i) < marsh_maturity_days .and. erosion_opt==1) then
+                        imarsh(i)    = 0
+                        age_marsh(i) = 0.d0
+			age_marsh_ram(i)=0
+                        tau_sum_wet(i) = 0.d0
+                        nwet(i)= 0
+                        marsh_dep_chg(i)=0.d0
+                        marsh_ban_track(i)=3
+                        imarsh_dead(i)=1
+                        cycle
+                endif
+
+
+                !Kill if too much sediment has been lost. Reset counters
+                if (kill_dep_chg_mature < marsh_dep_chg(i) .and. age_marsh(i) >= marsh_maturity_days .and. erosion_opt==1 ) then
+                        imarsh(i)    = 0
+                        age_marsh(i) = 0.d0
+			age_marsh_ram(i)=0
+                        tau_sum_wet(i) = 0.d0
+                        nwet(i)= 0
+                        marsh_dep_chg(i)=0.d0
+                        marsh_ban_track(i)=4
+                        imarsh_dead(i)=1
                         cycle
                  endif
-         endif
-
-         ! kill young marsh if average bed shear stress too high
-         if (age_marsh(i) < marsh_maturity_days .and. tau_avg_wet  > kill_tau_imm .and. shear_opt==1) then
-                imarsh(i)    = 0
-                age_marsh(i) = 0.d0
-                tau_sum_wet(i) = 0.d0
-                nwet(i)= 0
-                marsh_dep_chg(i)=0.d0
-                imarsh_dead(i)=1
-                marsh_ban_track(i)=5
-                cycle
-         endif
-
-
-         !Kill if too much sediment has been lost. Reset counters
-         if (kill_dep_chg < marsh_dep_chg(i) .and. age_marsh(i) < marsh_maturity_days .and. erosion_opt==1) then
-                imarsh(i)    = 0
-                age_marsh(i) = 0.d0
-                tau_sum_wet(i) = 0.d0
-                nwet(i)= 0
-                marsh_dep_chg(i)=0.d0
-                marsh_ban_track(i)=3
-                imarsh_dead(i)=1
-                cycle
-         endif
-
-
-         !Kill if too much sediment has been lost. Reset counters
-         if (kill_dep_chg_mature < marsh_dep_chg(i) .and. age_marsh(i) >= marsh_maturity_days .and. erosion_opt==1 ) then
-                imarsh(i)    = 0
-                age_marsh(i) = 0.d0
-                tau_sum_wet(i) = 0.d0
-                nwet(i)= 0
-                marsh_dep_chg(i)=0.d0
-                marsh_ban_track(i)=4
-                imarsh_dead(i)=1
-                cycle
-         endif
           
-         !Kill if critical shear stress exceeds young threshold
-         if(elem_tau_pa<marsh_tau_thresh_pa .and. age_marsh(i) < marsh_maturity_days .and. shear_opt==2) then
-                imarsh(i)    = 0
-                age_marsh(i) = 0.d0
-                tau_sum_wet(i) = 0.d0
-                nwet(i)= 0
-                marsh_dep_chg(i)=0.d0
-                marsh_ban_track(i)=5
-                imarsh_dead(i)=1
-         endif
+                !Kill if critical shear stress exceeds young threshold
+                if(elem_tau_pa>kill_tau_imm .and. age_marsh(i) < marsh_maturity_days .and. shear_opt==2) then
+                        imarsh(i)    = 0
+                        age_marsh(i) = 0.d0
+			age_marsh_ram(i)=0
+                        tau_sum_wet(i) = 0.d0
+                        nwet(i)= 0
+                        marsh_dep_chg(i)=0.d0
+                        marsh_ban_track(i)=5
+                        imarsh_dead(i)=1
+                endif
 
-         !Kill if critical shear stress exceeds mature threshold
-         if(elem_tau_pa<marsh_tau_thresh_pa .and. age_marsh(i) >= marsh_maturity_days .and. shear_opt==2) then
-                imarsh(i)    = 0
-                age_marsh(i) = 0.d0
-                tau_sum_wet(i) = 0.d0
-                nwet(i)= 0
-                marsh_dep_chg(i)=0.d0
-                marsh_ban_track(i)=5
-                imarsh_dead(i)=1
-         endif
+                !Kill if critical shear stress exceeds mature threshold
+                if(elem_tau_pa>marsh_tau_thresh_pa .and. age_marsh(i) >= marsh_maturity_days .and. shear_opt==2) then
+                        imarsh(i)    = 0
+			age_marsh_ram(i)=0
+                        age_marsh(i) = 0.d0
+                        tau_sum_wet(i) = 0.d0
+                        nwet(i)= 0
+                        marsh_dep_chg(i)=0.d0
+                        marsh_ban_track(i)=5
+                        imarsh_dead(i)=1
+                endif
 
 
-         !kills mature marsh if beyond a threshold
-         !delaying this since it takes a while to calculate average
-         if (age_marsh(i) > marsh_maturity_days .and. tau_avg_wet > marsh_tau_thresh_pa .and. time_stamp>veg_morph_time*86400 .and. shear_opt==1) then
-                imarsh(i)    = 0
-                age_marsh(i) = 0.d0
-                tau_sum_wet(i) = 0.d0
-                nwet(i)= 0
-                marsh_dep_chg(i)=0.d0
-                marsh_ban_track(i)=5
-                imarsh_dead(i)=1
-         endif
+                !kills mature marsh if beyond a threshold
+                !delaying this since it takes a while to calculate average
+                if (age_marsh(i) > marsh_maturity_days .and. tau_avg_wet > marsh_tau_thresh_pa .and. time_stamp>veg_morph_time*86400 .and. shear_opt==1) then
+                        imarsh(i)    = 0
+			age_marsh_ram(i)=0
+                        age_marsh(i) = 0.d0
+                        tau_sum_wet(i) = 0.d0
+                        nwet(i)= 0
+                        marsh_dep_chg(i)=0.d0
+                        marsh_ban_track(i)=5
+                        imarsh_dead(i)=1
+                endif
 
- 
+                !Windows of opportunity. If activated, prior mortalities will not occur        
+        else if(woo_phase_active .and.  imarsh(i)>0) then!WOO active
+                do kk = 1,woo_num
+                        if(age_marsh(i)>=woo_start_age(kk) .and. age_marsh(i)<woo_end_age(kk)) then
+                                select case (woo_stressor(kk))
+                                !inundation fail
+                                case(1) 
+                                        if(idry_e(i)==0) then
+                                                woo_failed=.true.
+                                                marsh_ban_track(i) = 7
+                                        endif
+                                !Shear Fail
+                                case(2) 
+                                        if(elem_tau_pa>woo_limits(kk)) then
+                                                woo_failed=.true.
+                                                marsh_ban_track(i) = 8
+                                        endif
+                                !Erosion Fail
+                                case(3)
+                                        if(marsh_dep_chg(i)>woo_limits(kk)) then
+                                                woo_failed=.true.
+                                                marsh_ban_track(i) = 9
+                                        endif
+                                case default
+                                       write(errmsg,*) 'STEP: invalid woo_stressor:', woo_stressor(kk),' for woo index:', kk
+                                       call parallel_abort(errmsg) 
+                                end select
+                         endif
+                enddo
+                if (woo_failed) then
+                        imarsh(i) = 0
+			age_marsh_ram(i)=0
+                        age_marsh(i) = 0.d0
+                        tau_sum_wet(i) = 0.d0
+                        nwet(i) = 0
+                        marsh_dep_chg(i) = 0.d0
+                        imarsh_dead(i) = 1
+                        cycle
+                endif
+        endif !(woo_phase_active)
+        
+        !---------------------------------------
+        !Stressor logic for growth and mortality
+        !---------------------------------------
+        
+        !INUNDATION
+        if(ram_inun_opt==1 .and. imarsh(i)>0) then 
+                depth_avg = 0.d0
+                do jj = 1, i34(i)
+                        nd = elnode(jj,i)
+                        depth_avg = depth_avg + dp(nd) + eta2(nd) + slr_elev
+                enddo
+                depth_avg = depth_avg / dble(i34(i))
+                
+                !check inundation fraction and add to counter
+                ram_inun_per=depth_avg/veg_h(i)
+                if(ram_inun_per>ram_inun_elev(imarsh(i))) then !add to stress counter in days
+                        ram_stressed_inun(i)=ram_stressed_inun(i) + dt/86400.d0
+                        ram_recovery_inun(i)=0.d0
+                elseif(ram_inun_per<=ram_inun_elev(imarsh(i)).and.(ram_inun_class(i) == 2 .or. ram_inun_class(i) == 1))  then !+recovery counter if recovering
+                        ram_recovery_inun(i)=ram_recovery_inun(i) + dt/86400.d0
+                        ram_stressed_inun(i)=0.d0
+                !elseif(ram_inun_per<=ram_inun_elev(imarsh(i)).and.ram_inun_class(i)==0)  then !remove stress from irregulaty flooded.
+                !        ram_recovery_inun(i)=max(0.d0,ram_recovery_inun(i) - dt/86400.d0)
+                endif
+
+                !determine if stressed,recovery, mortality
+                ram_inun_class_past=ram_inun_class(i) !record past class for comparison
+
+                if(ram_stressed_inun(i)>=ram_inun_t_mort(imarsh(i))) then 
+                        ram_inun_class(i)=3 !mortality
+                elseif(ram_stressed_inun(i)<ram_inun_t_mort(imarsh(i)) .and. ram_stressed_inun(i)>=ram_inun_t_stress(imarsh(i))) then
+                        ram_inun_class(i)=2 !stressed
+                        if(ram_inun_class_past==1) then !require longer recovery
+                                ram_inun_recov_add(i)=ram_inun_recov_add(i)+ram_inun_p_recov(imarsh(i))
+                        endif
+                elseif(ram_stressed_inun(i)<ram_inun_t_stress(imarsh(i)).and.(ram_inun_class_past==2 .or. ram_inun_class_past==1)) then
+                        ram_inun_class(i)=1 !recovery
+                        if(ram_recovery_inun(i)>=(min(ram_inun_t_recov(imarsh(i))+ram_inun_recov_add(i),ram_inun_m_recov(imarsh(i))))) then
+                                ram_inun_class(i)=0 !normal
+                                ram_stressed_inun(i)=0.d0
+                                ram_recovery_inun(i)=0.d0
+                                ram_inun_recov_add(i)=0.d0
+                        endif
+                else
+                        ram_inun_class(i)=0 !normal
+                endif
+                !if(ram_inun_class(i)==3) cycle ADD FULL CODE LOGIC FOR DEAD TREES
+        endif  !ram_inun_opt==1
+
+        !DESICATION
+        if(ram_des_opt==1 .and. imarsh(i)>0) then 
+                depth_avg = 0.d0
+                do jj = 1, i34(i)
+                        nd = elnode(jj,i)
+                        depth_avg = depth_avg + dp(nd) + eta2(nd) + slr_elev
+                enddo
+                depth_avg = depth_avg / dble(i34(i))
+
+                !check desication fraction and add to counter
+                ram_des_per=depth_avg/veg_h(i)
+                if(ram_des_per<ram_des_elev(imarsh(i))) then !add to stress counter in days
+                        ram_stressed_des(i)=ram_stressed_des(i) + dt/86400.d0
+                        ram_recovery_des(i)=0.d0
+                elseif(ram_des_per>=ram_des_elev(imarsh(i)).and.(ram_des_class(i) == 2 .or. ram_des_class(i) == 1))  then !+recovery counter if recovering
+                        ram_recovery_des(i)=ram_recovery_des(i) + dt/86400.d0
+                        ram_stressed_des(i)=0.d0
+                !elseif(ram_des_per<=ram_des_elev(imarsh(i)).and.ram_des_class(i)==0)  then !remove stress from irregulaty flooded.
+                !        ram_recovery_des(i)=max(0.d0,ram_recovery_des(i) - dt/86400.d0)
+                endif
+
+                !determine if stressed,recovery, mortality
+                ram_des_class_past=ram_des_class(i) !record past class for comparison
+
+                if(ram_stressed_des(i)>=ram_des_t_mort(imarsh(i))) then
+                        ram_des_class(i)=3 !mortality
+                elseif(ram_stressed_des(i)<ram_des_t_mort(imarsh(i)) .and. ram_stressed_des(i)>=ram_des_t_stress(imarsh(i))) then
+                        ram_des_class(i)=2 !stressed
+                        if(ram_des_class_past==1) then !require longer recovery
+                                ram_des_recov_add(i)=ram_des_recov_add(i)+ram_des_p_recov(imarsh(i))
+                        endif
+                elseif(ram_stressed_des(i)<ram_des_t_stress(imarsh(i)).and.(ram_des_class_past==2 .or. ram_des_class_past==1)) then
+                        ram_des_class(i)=1 !recovery
+                        if(ram_recovery_des(i)>=(min(ram_des_t_recov(imarsh(i))+ram_des_recov_add(i),ram_des_m_recov(imarsh(i))))) then
+                                ram_des_class(i)=0 !normal
+                                ram_stressed_des(i)=0.d0
+                                ram_recovery_des(i)=0.d0
+                                ram_des_recov_add(i)=0.d0
+                        endif
+                else
+                        ram_des_class(i)=0 !normal
+                endif
+                !if(ram_des_class(i)==3) cycle ADD FULL CODE LOGIC FOR DEAD TREES
+        endif  !ram_des_opt==1
+        
+        !BURIAL RETURN TO FIX
+        !if(ram_bur_opt==1 .and. imarsh(i)>0) then
+        !        if(dt==time .or. sed_time==
+        !        start_elev(i)=
+        !endif
+        
+
+        !CALCULATE GROWTH FACTOR
+        growth_factor(i)=1.d0
+	if(imarsh(i)>0) then
+		if ((ram_bur_opt==1 .and. ram_bur_class(i)==3) .or. (ram_des_opt==1 .and. ram_des_class(i)==3) .or. (ram_inun_opt==1 .and. ram_inun_class(i)==3)) then
+    			growth_factor(i)=0.d0
+        	else        
+                	!assign default values
+                	ram_grow_fac_bur=1.d0
+                	ram_grow_fac_inun=1.d0
+                	ram_grow_fac_des=1.d0
+                	!calculate 
+                	!stressed
+                	if(ram_bur_class(i)==2 .and. ram_bur_opt==1) then
+				ram_grow_fac_bur=1.d0-(ram_stressed_bur(i)-ram_bur_t_stress(imarsh(i)))/(ram_bur_t_mort(imarsh(i))-ram_bur_t_stress(imarsh(i)))
+			endif
+                	if(ram_inun_class(i)==2 .and. ram_inun_opt==1) then
+				ram_grow_fac_inun=1.d0-(ram_stressed_inun(i)-ram_inun_t_stress(imarsh(i)))/(ram_inun_t_mort(imarsh(i))-ram_inun_t_stress(imarsh(i)))
+                	endif
+			if(ram_des_class(i)==2 .and. ram_des_opt==1) then
+				ram_grow_fac_des=1.d0-(ram_stressed_des(i)-ram_des_t_stress(imarsh(i)))/(ram_des_t_mort(imarsh(i))-ram_des_t_stress(imarsh(i)))
+                	endif
+			!recovering
+                	if(ram_bur_class(i)==1 .and. ram_bur_opt==1) ram_grow_fac_bur=ram_bur_r_recov(imarsh(i))
+                	if(ram_inun_class(i)==1 .and. ram_bur_opt==1)ram_grow_fac_inun=ram_inun_r_recov(imarsh(i))
+                	if(ram_des_class(i)==1 .and. ram_des_opt==1)ram_grow_fac_des=ram_des_r_recov(imarsh(i))
+                	!take minumum growth rate (can add logic for compound stressors)
+        		growth_factor(i)=max(0.d0,min(1.d0,min(ram_grow_fac_bur,ram_grow_fac_inun,ram_grow_fac_des)))
+		endif
+
+		!CALCULATE AGE OF VEG - USED TO DEPRESS GROWTH 
+		if(imarsh(i)>0) then
+			age_marsh_ram(i) = age_marsh_ram(i) + (dt/86400.d0)*max(0.d0,min(1.d0,growth_factor(i)))
+		endif
+	endif
+
 #endif
-
-          if(smax>drown_marsh(nwild(i))) then !drowned
+          !Final check for drowning marsh
+        if(smax>drown_marsh(nwild(i))) then !drowned
             imarsh(i)=0
+	    age_marsh_ram(i)=0
             age_marsh(i)=0.d0
             tau_sum_wet(i)=0.d0
             nwet(i)=0
             marsh_dep_chg(i)=0.d0
             marsh_ban_track(i)=6
             imarsh_dead(i)=1
-          endif !smax
+        endif !smax
 
         else !non-marsh elem @last stepi
           if(time_stamp<veg_morph_time*86400) cycle
-          if (marsh_ban_tau(i)==1) cycle
-          if (imarsh_dead(i)==1 .and. imarsh_dead_timer(i)<imarsh_death_lag) cycle
-          if (marshspread_opt/=1 .and. marshspread_opt/=2) then !break if no spread option is indicated
+          if(marsh_ban_tau(i)==1 .and. shear_opt == 1) cycle !cycle if avg shear stress is too high but only if avg bss enabled
+          if(imarsh_dead(i)==1 .and. imarsh_dead_timer(i)<imarsh_death_lag) cycle
+          if(fruiting_opt==1 .and. .not. in_fruiting_window) cycle !cycle if fruiting window enable and not in time period
+          if(marshspread_opt/=1 .and. marshspread_opt/=2 .and. marshspread_opt/=3) then !break if no spread option is indicated
             write(errmsg,*)'STEP: incorrect marshspread_opt'
             call parallel_abort(errmsg)
           endif
           if (smax<=create_marsh_max.and.smin>=create_marsh_min.and.marshspread_opt==1) then !create marsh anywhere in elev range
             do m=1,nmarsh_types
-              if (elev_avg<= opt2_max(m) .and. elev_avg>opt2_min(m) .and. wet_frac<wet_thr(m)) then
+              if (elev_avg<= opt2_max(m) .and. elev_avg>opt2_min(m) .and. (inundation_opt /= 1 .or. wet_frac<wet_thr(m))) then
                 imarsh(i)=m
                 imarsh_dead(i)=0
                 imarsh_dead_timer(i)=0.d0
                 age_marsh(i)   = 0.d0
+		age_marsh_ram(i)   = 0.d0
                 tau_sum_wet(i) = 0.d0
                 nwet(i) = 0
                 exit
@@ -8424,26 +8901,164 @@
                   endif
                   imarsh(i)=ifl
                   age_marsh(i)   = 0.d0
+		  age_marsh_ram(i)   = 0.d0
                   tau_sum_wet(i) = 0.d0
                   nwet(i) = 0
                   imarsh_dead(i)=0
                   imarsh_dead_timer(i)=0.d0
               endif
             endif !icount2
-
-            ! mangrove option - only settle if x meters away from another mangrove
-            !if (smax<=create_marsh_max.and.smin>=create_marsh_min.and.marshspread_opt==3) then
-                
-
-            !endif
           endif !smax
+                    !------------------------------------------------------------
+          ! Option 3: distance-table spread using SCHISM-style
+          ! packed MPI request/response buffers.
+          !
+          ! Required precomputed lookup arrays:
+          !   marsh_elem_owner(1:ne_global)
+          !   marsh_elem_lid(1:ne_global)
+          !
+          ! Required remote-state buffers from earlier MPI block:
+          !   marsh_req_send_count(0:nproc-1)
+          !   marsh_req_send_buf(:,0:nproc-1)
+          !   marsh_state_recv_type(:,0:nproc-1)
+          !   marsh_state_recv_age(:,0:nproc-1)
+          !------------------------------------------------------------
+          if(smax<=create_marsh_max .and. smin>=create_marsh_min .and. marshspread_opt==3) then
+
+            ifl = 0
+            tmp2 = 0.d0
+            icount2 = 0
+
+            iegb = ielg(i)
+
+            if(iegb < 1 .or. iegb > ne_global) then
+              write(errmsg,*) 'STEP: bad local candidate iegb in option 3:', &
+                   myrank, i, iegb, ne_global
+              call parallel_abort(errmsg)
+            endif
+
+            if(dist_count(iegb) < 0) then
+              write(errmsg,*) 'STEP: bad dist_count in option 3:', &
+                   myrank, i, iegb, dist_count(iegb)
+              call parallel_abort(errmsg)
+            endif
+
+            do kk = dist_start(iegb), dist_start(iegb) + dist_count(iegb) - 1
+
+              imarsh_jegb = dist_elem(kk)
+
+              if(imarsh_jegb < 1 .or. imarsh_jegb > ne_global) cycle
+
+              irank_src = marsh_elem_owner(imarsh_jegb)
+
+              if(irank_src < 0 .or. irank_src >= nproc) then
+                write(errmsg,*) 'STEP: bad source owner in option 3:', &
+                     myrank, i, iegb, imarsh_jegb, irank_src, nproc
+                call parallel_abort(errmsg)
+              endif
+
+              marsh_src_type = 0
+              marsh_src_age = 0.d0
+
+              if(irank_src == myrank) then
+
+                !------------------------------------------------------
+                ! Nearby source element is owned locally.
+                !------------------------------------------------------
+                ie = marsh_elem_lid(imarsh_jegb)
+
+                if(ie < 1 .or. ie > ne) then
+                  write(errmsg,*) 'STEP: bad local source elem in option 3:', &
+                       myrank, i, iegb, imarsh_jegb, ie, ne
+                  call parallel_abort(errmsg)
+                endif
+
+                marsh_src_type = nwild(ie)
+                marsh_src_age = age_marsh(ie)
+
+              else
+
+                !------------------------------------------------------
+                ! Nearby source element is remote.
+                ! Look it up in the request buffer sent to its owner.
+                ! The returned state should be in the same position.
+                !------------------------------------------------------
+                do imarsh_pos = 1, marsh_req_send_count(irank_src)
+
+                  if(marsh_req_send_buf(imarsh_pos,irank_src) == imarsh_jegb) then
+                    marsh_src_type = marsh_state_recv_type(imarsh_pos,irank_src)
+                    marsh_src_age = marsh_state_recv_age(imarsh_pos,irank_src)
+                    exit
+                  endif
+
+                enddo
+
+              endif !local/remote source
+
+              if(marsh_src_type > 0) then
+                icount2 = icount2 + 1
+                tmp2 = tmp2 + marsh_src_age
+                ifl = marsh_src_type
+              endif
+
+            enddo !kk
+
+            if(icount2 > 0) then
+
+              tmp2 = tmp2 / dble(icount2)
+
+              if(tmp2 > age_marsh_min) then
+
+                if(ifl < 1 .or. ifl > size(wet_thr)) then
+                  write(errmsg,*) 'STEP: bad marsh type in option 3:', &
+                       myrank, i, iegb, ifl, size(wet_thr)
+                  call parallel_abort(errmsg)
+                endif
+
+                if(wet_frac > wet_thr(ifl) .and. time_stamp > veg_morph_time*86400.d0) then
+                  cycle
+                endif
+
+                imarsh(i) = ifl
+                age_marsh(i) = 0.d0
+                tau_sum_wet(i) = 0.d0
+                nwet(i) = 0
+                imarsh_dead(i) = 0
+                imarsh_dead_timer(i) = 0.d0
+
+              endif !tmp2 > age_marsh_min
+
+            endif !icount2 > 0
+
+          endif !marshspread_opt==3
         endif !nwild
       enddo !i=1,ne
 !$OMP end do
 
 !$OMP master
+      if(marshspread_opt==3) then
+        if(allocated(marsh_req_send_count)) deallocate(marsh_req_send_count)
+        if(allocated(marsh_req_recv_count)) deallocate(marsh_req_recv_count)
+        if(allocated(marsh_req_send_fill)) deallocate(marsh_req_send_fill)
+
+        if(allocated(marsh_req_send_buf)) deallocate(marsh_req_send_buf)
+        if(allocated(marsh_req_recv_buf)) deallocate(marsh_req_recv_buf)
+
+        if(allocated(marsh_state_send_type)) deallocate(marsh_state_send_type)
+        if(allocated(marsh_state_recv_type)) deallocate(marsh_state_recv_type)
+
+        if(allocated(marsh_state_send_age)) deallocate(marsh_state_send_age)
+        if(allocated(marsh_state_recv_age)) deallocate(marsh_state_recv_age)
+      endif
+!$OMP end master
+
+!$OMP barrier
+
+
+!$OMP master
       call exchange_e2di(imarsh)
       call exchange_e2d(age_marsh)
+      call exchange_e2d(age_marsh_ram)
 !$OMP end master
 
       !Set Cd etc for marsh and also drowned marsh
@@ -8457,7 +9072,7 @@
         do i=1,np
           do j=1,nne(i)
             ie=indel(j,i)
-            if(imarsh(ie)>0 .and. age_marsh(ie) >= marsh_maturity_days) then !iveg/=0 and matured  !! MODIFIED
+            if(imarsh(ie)>0 .and. age_marsh_ram(ie) >= marsh_maturity_days) then !iveg/=0 and matured  !! MODIFIED
               if(imarsh(ie)>nmarsh_types) then                              ! !! MODIFIED (was imarsh(i) - fixed)
                 write(errmsg,*)'STEP: imarsh(i)>nmarsh_',iplg(i),imarsh(ie)  ! !! MODIFIED (report ie)
                 call parallel_abort(errmsg)
@@ -8480,9 +9095,9 @@
                 write(errmsg,*)'STEP: imarsh(i)>nmarsh_',iplg(i),imarsh(ie)  
                 call parallel_abort(errmsg)
               endif
-              veg_di(i)=veg_di0(imarsh(ie)) * min(1.d0, dble(age_marsh(ie))/dble(marsh_maturity_days))        
-              veg_h(i)=veg_h0(imarsh(ie)) * min(1.d0, dble(age_marsh(ie))/dble(marsh_maturity_days))          
-              veg_nv(i)=veg_nv0(imarsh(ie)) * min(1.d0, dble(age_marsh(ie))/dble(marsh_maturity_days))        
+              veg_di(i)=veg_di0(imarsh(ie)) * min(1.d0, dble(age_marsh_ram(ie))/dble(marsh_maturity_days))        
+              veg_h(i)=veg_h0(imarsh(ie)) * min(1.d0, dble(age_marsh_ram(ie))/dble(marsh_maturity_days))          
+              veg_nv(i)=veg_nv0(imarsh(ie)) * min(1.d0, dble(age_marsh_ram(ie))/dble(marsh_maturity_days))        
               veg_cd(i)=veg_cd0(imarsh(ie))        
               veg_alpha0(i)=veg_di(i) * veg_nv(i) * veg_cd(i) / 2.d0  
             endif !imarsh matured
@@ -8498,10 +9113,11 @@
               if(imarsh(ie)>nmarsh_types) then                              
                 write(errmsg,*)'STEP: imarsh(i)>nmarsh_',iplg(i),imarsh(ie) 
                 call parallel_abort(errmsg)
+
               endif
-              veg_di(i)=veg_di0(imarsh(ie)) * (1.d0 - exp(-dble(age_marsh(ie)) / dble(marsh_maturity_days)))        
-              veg_h(i)=veg_h0(imarsh(ie)) * (1.d0 - exp(-dble(age_marsh(ie)) / dble(marsh_maturity_days)))          
-              veg_nv(i)=veg_nv0(imarsh(ie)) * (1.d0 - exp(-dble(age_marsh(ie)) / dble(marsh_maturity_days)))        
+              veg_di(i)=veg_di0(imarsh(ie)) * (1.d0 - exp(-dble(age_marsh_ram(ie)) / dble(marsh_maturity_days)))        
+              veg_h(i)=veg_h0(imarsh(ie)) * (1.d0 - exp(-dble(age_marsh_ram(ie)) / dble(marsh_maturity_days)))          
+              veg_nv(i)=veg_nv0(imarsh(ie)) * (1.d0 - exp(-dble(age_marsh_ram(ie)) / dble(marsh_maturity_days)))        
               veg_cd(i)=veg_cd0(imarsh(ie))
               veg_alpha0(i)=veg_di(i) * veg_nv(i) * veg_cd(i) / 2.d0 
             endif !imarsh matured
@@ -10031,7 +10647,75 @@
           varout_2delem(icount,:)=imarsh_dead_timer(1:ne)
         endif
 
+        !---------------------------------------
+        ! RAM OUTPUTS
+        !---------------------------------------
 
+        if(iof_marsh(12)==1) then
+          icount=icount+1
+          if(icount>ncount_2delem) call parallel_abort('STEP: icount>nscribes(1.14) iof_marsh(12)')
+          varout_2delem(icount,:)=age_marsh_ram(1:ne)
+        endif
+
+        if(iof_marsh(13)==1) then
+          icount=icount+1
+          if(icount>ncount_2delem) call parallel_abort('STEP: icount>nscribes(1.14) iof_marsh(13)')
+          varout_2delem(icount,:)=age_marsh(1:ne)-age_marsh_ram(1:ne)
+        endif
+
+        if(iof_marsh(14)==1) then
+          icount=icount+1
+          if(icount>ncount_2delem) call parallel_abort('STEP: icount>nscribes(1.14) iof_marsh(14)')
+          varout_2delem(icount,:)=growth_factor(1:ne)
+        endif
+
+        if(iof_marsh(15)==1) then
+          icount=icount+1
+          if(icount>ncount_2delem) call parallel_abort('STEP: icount>nscribes(1.14) iof_marsh(15)')
+          varout_2delem(icount,:)=ram_bur_class(1:ne)
+        endif
+
+        if(iof_marsh(16)==1) then
+          icount=icount+1
+          if(icount>ncount_2delem) call parallel_abort('STEP: icount>nscribes(1.14) iof_marsh(16)')
+          varout_2delem(icount,:)=ram_inun_class(1:ne)
+        endif
+
+        if(iof_marsh(17)==1) then
+          icount=icount+1
+          if(icount>ncount_2delem) call parallel_abort('STEP: icount>nscribes(1.14) iof_marsh(17)')
+          varout_2delem(icount,:)=ram_des_class(1:ne)
+        endif
+
+        if(iof_marsh(18)==1) then
+          icount=icount+1
+          if(icount>ncount_2delem) call parallel_abort('STEP: icount>nscribes(1.14) iof_marsh(18)')
+          varout_2delem(icount,:)=ram_stressed_bur(1:ne)
+        endif
+
+        if(iof_marsh(19)==1) then
+          icount=icount+1
+          if(icount>ncount_2delem) call parallel_abort('STEP: icount>nscribes(1.14) iof_marsh(19)')
+          varout_2delem(icount,:)=ram_stressed_inun(1:ne)
+        endif
+
+        if(iof_marsh(20)==1) then
+          icount=icount+1
+          if(icount>ncount_2delem) call parallel_abort('STEP: icount>nscribes(1.14) iof_marsh(20)')
+          varout_2delem(icount,:)=ram_stressed_des(1:ne)
+        endif
+
+        if(iof_marsh(21)==1) then
+          icount=icount+1
+          if(icount>ncount_2delem) call parallel_abort('STEP: icount>nscribes(1.14) iof_marsh(21)')
+          varout_2delem(icount,:)=ram_recovery_bur(1:ne)
+        endif
+
+        if(iof_marsh(22)==1) then
+          icount=icount+1
+          if(icount>ncount_2delem) call parallel_abort('STEP: icount>nscribes(1.14) iof_marsh(22)')
+          varout_2delem(icount,:)=ram_recovery_inun(1:ne)
+        endif
 
 
 #endif

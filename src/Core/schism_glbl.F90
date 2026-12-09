@@ -94,7 +94,7 @@ module schism_glbl
                   &nstep_ice,niter_shap,iunder_deep,flag_fib,ielm_transport,max_subcyc, &
                   &itransport_only,iloadtide,nc_out,nu_sum_mult,iprecip_off_bnd, &
                   &iof_ugrid,model_type_pahm,iof_icm_sav,iof_icm_marsh,iof_icm_sfm,iof_icm_ba,&
-                  &iof_icm_clam,nbins_veg_vert,veg_lai,veg_cw,niter_hdif,nmarsh_types,istemp
+                  &iof_icm_clam,nbins_veg_vert,veg_lai,veg_cw,niter_hdif,nmarsh_types,istemp,woo_num
   integer,save :: ntrs(natrm),nnu_pts(natrm),mnu_pts,lev_tr_source(natrm)
   integer,save,dimension(:),allocatable :: iof_hydro,iof_wwm,iof_gen,iof_age,iof_sed,iof_eco, &
      &iof_icm,iof_icm_core,iof_icm_silica,iof_icm_zb,iof_icm_ph,iof_icm_srm,iof_cos,iof_fib, &
@@ -681,14 +681,34 @@ module schism_glbl
   integer,save,allocatable     :: imarsh(:),ibarrier_m(:),nwet_inun(:), nt_inun(:), &
   &  marsh_ban(:),marsh_ban_tau(:),nwet(:),marsh_ban_track(:),imarsh_dead(:)
   real(8), save, allocatable :: tau_sum_wet(:),wet_thr(:),tmpout(:),tau_max(:),marsh_dep_chg(:),imarsh_dead_timer(:),opt2_max(:),opt2_min(:)
-  integer, save         ::       inundation_opt,erosion_opt,shear_opt,marsh_grow_opt,marshspread_opt !gate for drowning
+  integer, save         ::       inundation_opt,erosion_opt,shear_opt,marsh_grow_opt,marshspread_opt,ram_inun_opt, ram_des_opt, ram_bur_opt
   real(8),save               :: tau_avg_wet,ts, wet_frac,kill_dep_chg,max_dep_chg,imarsh_death_lag,kill_tau_imm,veg_morph_time,kill_dep_chg_mature
   real(kind=8),save  :: tsum, elem_tau_pa, marsh_maturity_days, marsh_tau_thresh_pa
-  REAL(rkind),save, allocatable :: dhnd(:) !total depth change in dt (=sus+bedload) ported from sed
-
+  REAL(rkind),save, allocatable :: dhnd(:),age_marsh_global_lcl(:),age_marsh_global(:) !total depth change in dt (=sus+bedload) ported from sed
+! Mangrove Varaibles, clean later!
+  integer, allocatable, save :: dist_count(:),dist_start(:),dist_elem(:),woo_stressor(:),&
+  &man_stressed_inun(:),man_stressed_des(:),man_stressed_sed(:),ram_inun_class(:),ram_des_class(:),ram_bur_class(:)
+  integer, save :: dist_npairs,fruiting_year,fruiting_start_month,fruiting_start_day,fruiting_start_hour,fruiting_end_month, &
+  & fruiting_end_day,fruiting_end_hour, fruiting_opt, woo_opt,ram_sen_opt,mort_opt,man_opt ! debug
+  real(8),save :: current_jday, fruiting_start_jday, fruiting_end_jday, year_start_jday, next_year_start_jday,model_start_jday
+  real(8),allocatable,save :: ram_stressed_inun(:),ram_recovery_inun(:),ram_inun_recov_add(:),ram_inun_elev(:), ram_inun_r_recov(:),&
+  &ram_inun_t_stress(:),ram_inun_t_mort(:),ram_inun_t_recov(:),ram_inun_p_recov(:),ram_inun_m_recov(:),&
+  &woo_start_age(:),woo_end_age(:), ram_des_elev(:), ram_des_t_stress(:),ram_des_t_mort(:),ram_des_t_recov(:),&
+  &ram_des_m_recov(:),ram_des_p_recov(:),ram_des_r_recov(:),ram_bur_elev(:),ram_bur_t_stress(:),ram_bur_t_mort(:),&
+  &ram_bur_t_recov(:),ram_bur_m_recov(:),ram_bur_r_recov(:),ram_bur_p_recov(:),ram_stressed_des(:),ram_recovery_des(:),ram_recovery_bur(:),&
+  &  ram_des_recov_add(:), ram_stressed_bur(:),mort_stay(:),mort_h(:),ram_sen_max(:),growth_factor(:),&
+  &ram_inun_height(:),ram_des_height(:),woo_limits(:)
+  logical :: in_fruiting_window,woo_failed,woo_phase_active 
+  real(rkind), save, allocatable :: dist_val(:)
+  integer, allocatable, save :: marsh_elem_owner(:), marsh_elem_lid(:),man_class(:)
+  integer, allocatable, save :: marsh_elem_owner_lcl(:), marsh_elem_lid_lcl(:)
+  integer, allocatable :: marsh_srqst(:), marsh_rrqst(:) 
+  real(8) :: ram_des_per, ram_grow_fac_bur, ram_grow_fac_inun, ram_grow_fac_des
+  integer :: ram_des_class_past 
+  
 ! Vegetation
   real(rkind),save,allocatable     :: veg_alpha0(:),veg_h(:),veg_nv(:),veg_di(:),veg_cd(:), &
- &veg_h_unbent(:),veg_nv_unbent(:),veg_di_unbent(:),age_marsh(:)
+ &veg_h_unbent(:),veg_nv_unbent(:),veg_di_unbent(:),age_marsh(:),age_marsh_ram(:)
 !Tsinghua group:0825
   REAL(rkind),save :: Cbeta,beta0,c_miu,Cv_max,ecol,ecol1,sigf,sigepsf,Ceps1,Ceps2,Ceps3,Acol,sig_s,fi_c,ksi_c,kpz !1013+kpz
   REAL(rkind),save,ALLOCATABLE :: Dpzz(:,:)     !at nodes & whole levels 
