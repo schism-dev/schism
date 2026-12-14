@@ -179,7 +179,7 @@ subroutine ecosystem(it)
       !light attenuation coefficients due to SAV/Marsh
       if(jsav/=0.and.spatch(id)==1) then
         sKeC=sKe*sum(sav(1:2,id))/max(sht(id),1.d-5) !attenuation (m-1)
-        aKe0=aKe0+sKeC*max(sht(id)-tdep,0.d0) !attenuation above water
+        aKe0=aKe0+sFc*sKeC*max(sht(id)-tdep,0.d0) !attenuation above water
       endif
       if(jmarsh==1.and.vpatch(id)==1) then
         vKeC=vKe(:)*sum(vmarsh(:,1:2,id),dim=2)/max(vht(:,id),1.d-5) !light attenuation (m-1)
@@ -199,7 +199,7 @@ subroutine ecosystem(it)
         endif !iKe
 
         !light attenuation due to SAV 
-        if(jsav/=0.and.spatch(id)==1) rKeS(k)=sKeC*min(max(shtz-zid(k-1),0.d0),dz(k))/dz(k)
+        if(jsav/=0.and.spatch(id)==1) rKeS(k)=sFc*sKeC*min(max(shtz-zid(k-1),0.d0),dz(k))/dz(k)
 
         !light attenuation due to marsh
         if(jmarsh==1.and.vpatch(id)==1) then
