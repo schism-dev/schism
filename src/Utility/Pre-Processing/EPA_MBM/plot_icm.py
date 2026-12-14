@@ -92,7 +92,7 @@ if iflags[0]==1:
        #read model variable, obs data
        mys=[get_icm_var(n,mvar) for n in arange(nrun)]
        if sum([i is None for i in mys])==nrun: return #no data
-       fp=(C.var==ovar)*((C.layer=='S')|(C.layer=='B')); otime,ostation,odata,olayer=C.time[fp],C.station[fp],C.data[fp],C.layer[fp] #obs
+       fp=(C.var==ovar)*((C.layer=='S')|(C.layer=='B'))*(C.data>=0); otime,ostation,odata,olayer=C.time[fp],C.station[fp],C.data[fp],C.layer[fp] #obs
 
        hf=figure(figsize=fsize)
        print('plotting time series: {}, {}'.format(mvar,region))
