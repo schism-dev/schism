@@ -42,8 +42,7 @@ elif ibatch==1:
    import multiprocessing as mp;
    nproc=32; myrank=0; backend='Agg'
 elif ibatch==2:
-   from mpi4py import MPI
-   comm=MPI.COMM_WORLD; nproc=comm.Get_size(); myrank=comm.Get_rank(); backend='Agg'
+   comm=MPI_init(); nproc=comm.Get_size(); myrank=comm.Get_rank(); backend='Agg'
 
 if myrank==0 and (not fexist(sdir)): os.mkdir(sdir)
 #------------------------------------------------------------------------------

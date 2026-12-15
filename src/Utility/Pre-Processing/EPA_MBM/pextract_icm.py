@@ -52,7 +52,7 @@ if os.getenv('job_on_node')==None:
    print(scode); os.system(scode)
    if fmt==1 and iplot==1:
       while (not fexist('pread.done')): time.sleep(10)
-      pcode=get_hpc_command('plot_icm.py',bdir,jname,qnode,nnode,ppn,walltime,scrout,fmt,'param',qname,account,reservation)
+      pcode=get_hpc_command('./plot_icm.py',bdir,jname,qnode,nnode,ppn,walltime,scrout,fmt,'param',qname,account,reservation)
       os.system(pcode); os.remove('pread.done')
    os._exit(0)
 
