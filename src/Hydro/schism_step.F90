@@ -8426,7 +8426,7 @@ real (rkind) :: aux                               ! ustar
       do i=1,nea
         if(ibarrier_m(i)==1) imarsh(i)=0
         nwild(i)=imarsh(i) !save type before update
-        if(imarsh(i)>=0) age_marsh(i)=age_marsh(i)+time/86400.d0 !days
+        if(imarsh(i)>=0) age_marsh(i)=age_marsh(i)+dt/86400.d0 !days
       enddo !i
 !$OMP end do
 
@@ -8486,14 +8486,14 @@ real (rkind) :: aux                               ! ustar
           ie=indel(j,i)
           if(imarsh(ie)>0) then !iveg/=0
             if(imarsh(i)>nmarsh_types) then
-              write(errmsg,*)'STEP: imarsh(i)>nmarsh_',iplg(i),imarsh(i)
+              write(errmsg,*)'STEP: imarsh(ie)>nmarsh_',iplg(i),imarsh(ie)
               call parallel_abort(errmsg)
             endif
-            veg_di(i)=veg_di0(imarsh(i))
-            veg_h(i)=veg_h0(imarsh(i))
-            veg_nv(i)=veg_nv0(imarsh(i))
-            veg_cd(i)=veg_cd0(imarsh(i))
-            veg_alpha0(i)=veg_di0(imarsh(i))*veg_nv0(imarsh(i))*veg_cd0(imarsh(i))/2.d0
+            veg_di(i)=veg_di0(imarsh(ie))
+            veg_h(i)=veg_h0(imarsh(ie))
+            veg_nv(i)=veg_nv0(imarsh(ie))
+            veg_cd(i)=veg_cd0(imarsh(ie))
+            veg_alpha0(i)=veg_di0(imarsh(ie))*veg_nv0(imarsh(ie))*veg_cd0(imarsh(ie))/2.d0
           endif !imarsh
 
           !drowned marsh: veg_di etc =0
