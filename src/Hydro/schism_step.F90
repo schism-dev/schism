@@ -8485,7 +8485,7 @@ real (rkind) :: aux                               ! ustar
         do j=1,nne(i)
           ie=indel(j,i)
           if(imarsh(ie)>0) then !iveg/=0
-            if(imarsh(i)>nmarsh_types) then
+            if(imarsh(ie)>nmarsh_types) then
               write(errmsg,*)'STEP: imarsh(ie)>nmarsh_',iplg(i),imarsh(ie)
               call parallel_abort(errmsg)
             endif
