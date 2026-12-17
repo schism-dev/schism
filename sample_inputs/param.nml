@@ -1095,6 +1095,8 @@
 !  marsh flags (USE_MARSH on)
 !-----------------------------------------------------------------------
 !  iof_marsh(1) = 0 ! {marshFlag}  2D elem
+!  iof_marsh(2) = 0 ! {MarshAge} Age of marsh elem [days]
+!  iof_marsh(3) = 1 ! {VegDrag} Vegetation Alpha [-]
 
 !-----------------------------------------------------------------------
 ! Ice module outputs (if USE_ICE is on)
