@@ -8426,7 +8426,7 @@ real (rkind) :: aux                               ! ustar
       do i=1,nea
         if(ibarrier_m(i)==1) imarsh(i)=0
         nwild(i)=imarsh(i) !save type before update
-        if(imarsh(i)>=0) age_marsh(i)=age_marsh(i)+dt/86400.d0 !days
+        if(imarsh(i)>0) age_marsh(i)=age_marsh(i)+dt/86400.d0 !days
       enddo !i
 !$OMP end do
 
