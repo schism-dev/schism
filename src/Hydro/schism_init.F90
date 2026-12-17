@@ -449,7 +449,7 @@
       if(iorder==0) then
         allocate(iof_hydro(40),iof_wwm(40),iof_gen(max(1,ntracer_gen)),iof_age(max(1,ntracer_age)),level_age(ntracer_age/2), &
      &iof_sed(3*sed_class+40),iof_eco(max(1,eco_class)),iof_icm_core(17),iof_icm_silica(2),iof_icm_zb(2),iof_icm_ph(4), &
-     &iof_icm_srm(4),iof_cos(20),iof_fib(5),iof_sed2d(14),iof_ice(10),iof_mice(10),iof_ana(20),iof_marsh(2),iof_dvd(max(1,ntrs(12))), &
+     &iof_icm_srm(4),iof_cos(20),iof_fib(5),iof_sed2d(14),iof_ice(10),iof_mice(10),iof_ana(20),iof_marsh(3),iof_dvd(max(1,ntrs(12))), &
       !dim of srqst7 increased to account for 2D elem/side etc
      &srqst7(nscribes+10),veg_vert_z(nbins_veg_vert+1),veg_vert_scale_cd(nbins_veg_vert+1), &
      &veg_vert_scale_N(nbins_veg_vert+1),veg_vert_scale_D(nbins_veg_vert+1), &
@@ -1175,8 +1175,6 @@
       !Convert to m/s
 !      if(slr_rate<0) call parallel_abort('INIT: slr_rate<0')
       slr_rate=slr_rate*1.d-3/365.d0/86400.d0 !m/s
-      !Marsh age does not work with hotstart!
-      !if(myrank==0) write(16,*)'Marsh model cannot hotstart as age is enabled; use cold start'
 #endif
 
 !     Ice
@@ -4332,19 +4330,8 @@
             veg_alpha0(nd)=veg_di(nd)*veg_nv(nd)*veg_cd(nd)/2.d0 !tmp*tmp1*tmp3/2.d0
           endif
         enddo !i
-
-#ifdef USE_MARSH
-        do i=1,nea
-          if(imarsh(i)>0) then !imarsh<=nmarsh_types
-            veg_di(elnode(1:i34(i),i))=veg_di0(imarsh(i)) 
-            veg_h(elnode(1:i34(i),i))=veg_h0(imarsh(i)) 
-            veg_nv(elnode(1:i34(i),i))=veg_nv0(imarsh(i))
-            veg_cd(elnode(1:i34(i),i))=veg_cd0(imarsh(i))
-            veg_alpha0(elnode(1:i34(i),i))=veg_di0(imarsh(i))*veg_nv0(imarsh(i))*veg_cd0(imarsh(i))/2.d0
-          endif
-        enddo !i
-#endif
-
+	
+	!USE_MARSH element assigning moved below hot start for initialization purposes
         !Save unbent (original) values
         veg_h_unbent=veg_h
         veg_nv_unbent=veg_nv
@@ -6706,6 +6693,21 @@
 !     end hot start section
       endif !ihot/=0
 
+
+#ifdef USE_MARSH
+        do i=1,nea
+          if(imarsh(i)>0) then !imarsh<=nmarsh_types
+            veg_di(elnode(1:i34(i),i))=veg_di0(imarsh(i))
+            veg_h(elnode(1:i34(i),i))=veg_h0(imarsh(i))
+            veg_nv(elnode(1:i34(i),i))=veg_nv0(imarsh(i))
+            veg_cd(elnode(1:i34(i),i))=veg_cd0(imarsh(i))
+            veg_alpha0(elnode(1:i34(i),i))=veg_di0(imarsh(i))*veg_nv0(imarsh(i))*veg_cd0(imarsh(i))/2.d0
+          endif
+        enddo !i
+#endif
+
+
+
 !     nwild2 (ns_global) is not used after the hot start section
       deallocate(nwild2)
 
@@ -6966,6 +6968,16 @@
       ised_out_sofar=ised_out_sofar+ntrs(5)
 #endif /*USE_SED*/
 
+#ifdef USE_MARSH
+
+      if(iof_marsh(3)==1) then
+        ncount_2dnode = ncount_2dnode + 1
+        iout_23d(ncount_2dnode) = 1
+        out_name(ncount_2dnode) = 'VegDrag' 
+      endif
+
+#endif /*USE_MARSH*/
+
 #ifdef USE_ICE
       if(iof_ice(2)==1) then
         ncount_2dnode=ncount_2dnode+2
@@ -7085,7 +7097,15 @@
         counter_out_name=counter_out_name+1
         out_name(counter_out_name)='marshFlag'
         iout_23d(counter_out_name)=4
-      endif !iof_marsh 
+      endif
+
+      if(iof_marsh(2)==1) then
+        ncount_2delem = ncount_2delem + 1
+        counter_out_name = counter_out_name + 1
+        out_name(counter_out_name) = 'marshAge'
+        iout_23d(counter_out_name) = 4
+      endif
+
 #endif
 
 #ifdef USE_FABM
@@ -7535,7 +7555,7 @@
           call mpi_send(iof_sed2d,14,itype,nproc_schism-i,126,comm_schism,ierr)
           call mpi_send(iof_ice,10,itype,nproc_schism-i,127,comm_schism,ierr)
           call mpi_send(iof_ana,20,itype,nproc_schism-i,128,comm_schism,ierr)
-          call mpi_send(iof_marsh,2,itype,nproc_schism-i,129,comm_schism,ierr)
+          call mpi_send(iof_marsh,3,itype,nproc_schism-i,129,comm_schism,ierr)
 
           call mpi_send(iof_gen,max(1,ntrs(3)),itype,nproc_schism-i,130,comm_schism,ierr)
           call mpi_send(iof_age,max(1,ntrs(4)),itype,nproc_schism-i,131,comm_schism,ierr)

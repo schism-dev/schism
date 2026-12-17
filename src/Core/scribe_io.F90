@@ -137,7 +137,7 @@
       call mpi_recv(iof_sed2d,14,itype,0,126,comm_schism,rstatus,ierr)
       call mpi_recv(iof_ice,10,itype,0,127,comm_schism,rstatus,ierr)
       call mpi_recv(iof_ana,20,itype,0,128,comm_schism,rstatus,ierr)
-      call mpi_recv(iof_marsh,2,itype,0,129,comm_schism,rstatus,ierr)
+      call mpi_recv(iof_marsh,3,itype,0,129,comm_schism,rstatus,ierr)
 #ifdef USE_ICM
       call mpi_recv(nout_icm_3d,2,itype,0,142,comm_schism,rstatus,ierr)
       !call mpi_recv(nout_d3d,1,itype,0,143,comm_schism,rstatus,ierr)

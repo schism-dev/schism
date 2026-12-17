@@ -9839,6 +9839,14 @@ real (rkind) :: aux                               ! ustar
       ised_out_sofar=ised_out_sofar+ntrs(5)
 #endif /*USE_SED*/
 
+#ifdef USE_MARSH
+      if(iof_marsh(3)==1) then
+        icount=icount+1
+        if(icount>ncount_2dnode) call parallel_abort('STEP: icount>ncount_2dnode iof_marsh(3)')
+        varout_2dnode(icount,:)=veg_alpha0(1:np)
+      endif
+#endif /*USE_MARSH*/
+
 #ifdef USE_ICE
         if(iof_ice(2)==1) then
           icount=icount+2
@@ -9949,6 +9957,12 @@ real (rkind) :: aux                               ! ustar
           icount=icount+1 
           if(icount>ncount_2delem) call parallel_abort('STEP: icount>nscribes(1.14)')
           varout_2delem(icount,:)=imarsh(1:ne)
+        endif
+
+	 if(iof_marsh(2)==1) then
+          icount=icount+1
+          if(icount>ncount_2delem) call parallel_abort('STEP: icount>nscribes(1.14) iof_marsh(2)')
+          varout_2delem(icount,:)=age_marsh(1:ne)
         endif
 #endif
 
