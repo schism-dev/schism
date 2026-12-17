@@ -1176,7 +1176,7 @@
 !      if(slr_rate<0) call parallel_abort('INIT: slr_rate<0')
       slr_rate=slr_rate*1.d-3/365.d0/86400.d0 !m/s
       !Marsh age does not work with hotstart!
-      if(myrank==0) write(16,*)'Marsh model cannot hotstart as age is enabled; use cold start'
+      !if(myrank==0) write(16,*)'Marsh model cannot hotstart as age is enabled; use cold start'
 #endif
 
 !     Ice
@@ -6402,6 +6402,7 @@
 #endif /*USE_SED*/
 
 #ifdef USE_MARSH
+        ! Read marsh flag (imarsh in param.nml)
         if(myrank==0) then
           j=nf90_inq_varid(ncid2, "marsh_flag",mm)
           if(j/=NF90_NOERR) call parallel_abort('init: nc marsh_flag')
@@ -6416,6 +6417,26 @@
             imarsh(ie)=nwild2(i)
           endif
         enddo !i
+
+        ! Read marsh age
+        if(myrank==0) then
+          j=nf90_inq_varid(ncid2,"marsh_age",mm)
+          if(j/=NF90_NOERR) call parallel_abort('init: nc marsh_age')
+
+          j=nf90_get_var(ncid2,mm,buf3(1:ne_global),(/1/),(/ne_global/))
+          if(j/=NF90_NOERR) call parallel_abort('init: nc marsh_age2')
+        endif
+
+        call mpi_bcast(buf3,ns_global,rtype,0,comm,istat)
+
+        do i=1,ne_global
+          if(iegl(i)%rank==myrank) then
+            ie=iegl(i)%id
+            age_marsh(ie)=buf3(i)
+          endif
+        enddo !i
+        
+
 #endif /*USE_MARSH*/
 
 #ifdef USE_MICE

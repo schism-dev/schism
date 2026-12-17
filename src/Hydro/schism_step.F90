@@ -10730,10 +10730,12 @@ real (rkind) :: aux                               ! ustar
         j=nf90_redef(ncid_hot)
         var1d_dim(1)=elem_dim
         j=nf90_def_var(ncid_hot,'marsh_flag',NF90_INT,var1d_dim,nwild(nvars_hot+1))
+        j=nf90_def_var(ncid_hot,'marsh_age',NF90_DOUBLE,var1d_dim,nwild(nvars_hot+2))
         j=nf90_enddef(ncid_hot)
 
         j=nf90_put_var(ncid_hot,nwild(nvars_hot+1),imarsh(1:ne),(/1/),(/ne/))
-        nvars_hot=nvars_hot+1
+        j=nf90_put_var(ncid_hot,nwild(nvars_hot+2),age_marsh(1:ne),(/1/),(/ne/))
+        nvars_hot=nvars_hot+2
 #endif /*USE_MARSH*/
 
 #ifdef USE_MICE
