@@ -78,6 +78,9 @@
                                      ! 2: active bnd (Dirichlet) 
  IBOUNDFORMAT   = 3                  ! 1 ~ WWM, 3 ~ WW3 (2D spectra in netcdf format only - LBCWA=T).
                                      ! 6 ~ WW3 2D spectra in netcdf format with LBCSP=T (prescribed spectra).
+   !If there are many .nc from WW3, put them into a dir say bndfiles/ and then list them
+   !inside bndfiles.dat as "bndfiles/WW3-GLOB-30M_201111_dir.nc" etc (need ""), as
+   !long as total char length is <=140
  FILEWAVE       = 'bndfiles.dat'     ! Boundary file defining boundary input from WW3
  LINDSPRDEG     = F                  ! If 1-d wave spectra are read this flag defines whether the input for the directional spreading is in degrees (true) or exponent (false)
  LPARMDIR       = F                  ! If LPARMDIR is true then directional spreading is read from WBDS and must be in exponential format at this time, only valid for 1d Spectra

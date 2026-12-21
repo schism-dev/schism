@@ -111,6 +111,7 @@ contains
            evar(iegl(ie)%id)=rtmp
          endif
        enddo
+       close(31)
 
        !interp from element to node
        do i=1,nea
@@ -153,6 +154,8 @@ contains
    !            inside: 0, outside; 1, inside
    !            arco(3), nodel(3) : area coord. and 3 local node indices (valid
    !            only if inside)
+         use schism_msgp, only : myrank,parallel_abort
+         use schism_glbl,only : errmsg
          implicit real*8(a-h,o-z)
          integer, intent(in) :: i34
          real(rkind), intent(in) :: x(i34),y(i34),xp,yp
@@ -168,8 +171,8 @@ contains
          ar(2)=0 !init
          if(i34==4) ar(2)=signa(x(1),x(3),x(4),y(1),y(3),y(4))
          if(ar(1)<=0.or.i34==4.and.ar(2)<=0) then
-           print*, 'Negative area:',i34,ar,x,y
-           stop
+           write(errmsg,*) 'Negative area:',i34,ar,x,y
+           call parallel_abort(errmsg)
          endif
    
          inside=0

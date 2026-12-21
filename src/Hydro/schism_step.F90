@@ -24,6 +24,8 @@
       use schism_io
       use netcdf
       use misc_modules
+      !double: tspeed; int: ncnst; char*8: cname; single: nodfac,grterm,pcst
+      use nodalfactor, only: tidalfactor,ncnst,cname,nodfac,grterm,pcst,tspeed=>speed
 
 #ifdef USE_PAHM
       use PaHM_Global, only: modelType
@@ -126,7 +128,7 @@
                  &MBEDP_dim,Nbed_dim,SED_ntr_dim,ice_ntr_dim,ICM_ntr_dim,ndelay_dim, &
                  &irec2(2),istack(2),var1d_dim(1),var2d_dim(2),var3d_dim(3),iscribe_2d, &
                  &ised_out_sofar,nums_dim(20),names_dim(20),nschout,ndim_schout,dimid_schout(5), &
-                 &dim_schout(5),nout_schout
+                 &dim_schout(5),nout_schout,jd_start_day
 
 !      integer :: nstp,nnew !Tsinghua group !1120:close
       real(rkind) :: cwtmp,cwtmp2,cwtmp3,wtmp1,wtmp2,time,ramp,rampbc,rampwind,rampwafo,dzdx,dzdy, &
@@ -170,6 +172,8 @@
                      &i34inv,av_cff1,av_cff2,av_cff3,av_cff2_chi,av_cff3_chi, &
                      &veg_cfk,veg_cfpsi,veg_h_sd,veg_alpha_sd,veg_alpha_sd_bot,veg_nv_sd,veg_c,beta_bar, &
                      &bigfa1,bigfa2,vnf,grav3,tf,maxpice, z0_donelan,start_t0,start_t1
+
+
 !Tsinghua group: 0821...
       real(rkind) :: dtrdz,apTpxy_up,apTpxy_do,epsffs,epsfbot !8022 +epsffs,epsfbot
 !0821...
@@ -186,6 +190,7 @@ real (rkind) :: aux                               ! ustar
       integer :: lfgb       ! Length of processor specific global output file name
       real(4) :: floatout
       real(8) :: dbleout2(1)
+      real(4) :: days_offset
 
 
 !     Inter-subdomain backtracking
@@ -448,6 +453,48 @@ real (rkind) :: aux                               ! ustar
         call selfattraction
 #endif /*USE_SPK*/
       endif !iloadtide=4
+
+!...  Update nodal factor/arguments for tidal potential and bnd forcing
+      if(nf_flag==1) then
+!        !Init interval to 90 days' worth of time steps (multiple of or divisible by hotstart)
+!        nf_offset=90.d0*86400.d0/dt
+!        itmp=nf_offset/nhot_write
+!        if(itmp==0) then !nhot_write too large; make sure nhot_write is multiple of nf_offset
+!          if(mod(nhot_write,ihfskip)/=0) call parallel_abort('STEP: mod(nhot_write,ihfskip)/=0')
+!          nf_offset=ihfskip
+!        else
+!          nf_offset=itmp*nhot_write
+!        endif !itmp
+
+!        jj=it_main/nf_offset
+!        !Stride in days; throw away decimals (days)
+!        days_offset=int(nf_offset*dt/86400.d0)
+!        !Compute calendar date for start day
+!        call true_julian_day(start_year,start_month,start_day,jd_start_day) !JD for time origin
+!        mm=jd_start_day+jj*days_offset !new JD (int)
+!        call calendar_date(mm,itmp1,itmp2,itmpf) !JD,yy,mm,dd
+
+        !1st 2 arg's must be real*4. # days,bhr,iday,imo,iyr
+        !Time length=2*current so as to center around the current step
+        floatout=int(time_stamp/43200.d0+1.d0) !throw away decimals (days); >=1
+        call tidalfactor(floatout,0.,start_day,start_month,start_year)
+
+        do i=1,ntip
+          j=itip_db(i) !indx in DB (nodalfactor.F90)
+          tnf(i)=nodfac(j)
+          tear(i)=grterm(j)*pi/180.d0
+          if(myrank==0.and.it==iths_main+1) write(16,*)'Tidal pot:',i,real(tnf(i)),real(grterm(j))
+        enddo !i
+
+        do i=1,nbfr
+          if(trim(adjustl(bc_cname(i))).eq."Z0") cycle !ff,face not changing
+
+          j=itif_db(i)
+          ff(i)=nodfac(j)
+          face(i)=grterm(j)*pi/180.d0
+          if(myrank==0.and.it==iths_main+1) write(16,*)'Tidal freq:',i,real(ff(i)),real(grterm(j))
+        enddo !i
+      endif !nf_flag=1
 
 !$OMP parallel default(shared) private(i,j,ncyc,arg)
 !...  Compute new bed deformation
@@ -1208,9 +1255,8 @@ real (rkind) :: aux                               ! ustar
         if(lhas_ice(i)) then
           tau(:,i)=tau_oi(:,i)*rampwind !m^2/s/s
           !Update fluxes
-          !Error: temp fix to exclude evap
-          !fluxprc(i)=fresh_wa_flux(i)  !*rho0 !kg/s/m/m
-          fluxprc(i)=max(0.d0,fresh_wa_flux(i)) !kg/s/m/m
+          fluxprc(i)=fresh_wa_flux(i)  !*rho0 !kg/s/m/m
+          !fluxprc(i)=max(0.d0,fresh_wa_flux(i)) !kg/s/m/m
           fluxevp(i)=0.d0 !net evap-precp already in fluxprc
           sflux(i)=net_heat_flux(i) !W/m/m
           !From Sergey D.: accounting for penetrative solar complicates single-class ice model
@@ -1817,8 +1863,8 @@ real (rkind) :: aux                               ! ustar
 !     air T may be used also.
 !     Other tracers: 0 (otherwise additional nutrients from rain will fall onto
 !     water) 
+      vsource=0.d0 !init; dimension [m^3/s]; includes sinks as well
 #ifndef UFS_NWM
-      vsource=0 !init; dimension [m^3/s]; includes sinks as well
       if(if_source/=0) then
         !init all first; dimension same as concentration (psu etc)
         msource=0.d0 
@@ -8380,7 +8426,7 @@ real (rkind) :: aux                               ! ustar
       do i=1,nea
         if(ibarrier_m(i)==1) imarsh(i)=0
         nwild(i)=imarsh(i) !save type before update
-        if(imarsh(i)>=0) age_marsh(i)=age_marsh(i)+time/86400.d0 !days
+        if(imarsh(i)>=0) age_marsh(i)=age_marsh(i)+dt/86400.d0 !days
       enddo !i
 !$OMP end do
 
@@ -8439,15 +8485,15 @@ real (rkind) :: aux                               ! ustar
         do j=1,nne(i)
           ie=indel(j,i)
           if(imarsh(ie)>0) then !iveg/=0
-            if(imarsh(i)>nmarsh_types) then
-              write(errmsg,*)'STEP: imarsh(i)>nmarsh_',iplg(i),imarsh(i)
+            if(imarsh(ie)>nmarsh_types) then
+              write(errmsg,*)'STEP: imarsh(ie)>nmarsh_',iplg(i),imarsh(ie)
               call parallel_abort(errmsg)
             endif
-            veg_di(i)=veg_di0(imarsh(i))
-            veg_h(i)=veg_h0(imarsh(i))
-            veg_nv(i)=veg_nv0(imarsh(i))
-            veg_cd(i)=veg_cd0(imarsh(i))
-            veg_alpha0(i)=veg_di0(imarsh(i))*veg_nv0(imarsh(i))*veg_cd0(imarsh(i))/2.d0
+            veg_di(i)=veg_di0(imarsh(ie))
+            veg_h(i)=veg_h0(imarsh(ie))
+            veg_nv(i)=veg_nv0(imarsh(ie))
+            veg_cd(i)=veg_cd0(imarsh(ie))
+            veg_alpha0(i)=veg_di0(imarsh(ie))*veg_nv0(imarsh(ie))*veg_cd0(imarsh(ie))/2.d0
           endif !imarsh
 
           !drowned marsh: veg_di etc =0
@@ -10226,14 +10272,6 @@ real (rkind) :: aux                               ! ustar
         call fabm_schism_write_output_netcdf(time=time)
       end if
 #endif
-
-!     Open new global output files and write header data
-!#ifdef OLDIO
-!      if(nc_out>0.and.mod(it,ihfskip)==0) then
-!        ifile=ifile+1  !output file #
-!        call fill_nc_header(1)
-!      endif !it==ifile*ihfskip
-!#endif
 
 !...  Station outputs
       if(iout_sta/=0.and.mod(it,nspool_sta)==0) then

@@ -1,0 +1,35 @@
+1  !0: static nodal factors; 1: dynamic nodal factors
+8 40. !# of tidal potential and cut-off depths
+O1
+0.100514 !amp
+K1
+0.141565 
+Q1
+0.019256 
+P1
+0.046834 
+K2
+0.030704 
+N2
+0.046398
+M2
+0.242339 
+S2
+0.113033
+8  !# of boundary tidal frequencies
+O1
+K1
+Q1
+P1
+K2
+N2
+M2
+S2
+3 !# of open bnd segments
+2 0 1 0 2 ![#_of_nodes],[elev. b.c.],[vel. b.c.],[tracer b.c. starting from T,S,module#1(GEN), #2(AGE)...]. If '3' for elev or velocity, make sure the order of constituents is same as above
+0.
+1. !nudging factor for S (strongest nudging is 1)
+8 0 2 0 0 !2nd open bnd segment and b.c. flags
+0.
+68 1 0 0 1 !3rd open bnd
+1. nudging factor for S (needed for any non-0 types)

@@ -29,6 +29,8 @@
       use schism_io
       use netcdf
       use misc_modules
+      !double: tspeed; int: ncnst; char*8: cname; single: nodfac,grterm,pcst
+      use nodalfactor, only: tidalfactor,ncnst,cname,nodfac,grterm,pcst,tspeed=>speed
 
 #ifdef SH_MEM_COMM
       use iso_c_binding, only: c_ptr, c_f_pointer
@@ -2490,7 +2492,19 @@
 ! Read in boundary condition and tidal info
 !-------------------------------------------------------------------------------
       open(31,file=in_dir(1:len_in_dir)//'bctides.in',status='old')
-      read(31,*) !start_time
+      read(31,*) nf_flag
+      if(nf_flag==1) then !dynamic nodal factor
+        if(abs(start_hour)>1.d-4.or.abs(utc_start)>1.d-4) &
+     &call parallel_abort('Dynamic NF need start_hour=0')
+        start_hour=0.d0; utc_start=0.d0 !reset
+
+        !Init module to get cname,tspeed,pcst
+        call tidalfactor(0.,0.,start_day,start_month,start_year)
+      else if(nf_flag/=0) then
+        call parallel_abort('Illegal nf_flag in bctides.in')
+      endif
+
+
 !...  Earth tidal potential
       read(31,*) ntip,tip_dp !cut-off depth for applying tidal potential
       if(ntip>0) then
@@ -2498,8 +2512,8 @@
         if(.not.allocated(tp_name)) allocate(tp_name(ntip),stat=istat)
         if(istat/=0) call parallel_abort('INIT: allocation failure for tp_name')
         if(iorder==0) then
-!         allocate(tp_name(ntip),tamp(ntip),tnf(ntip),tfreq(ntip),jspc(ntip),tear(ntip),stat=istat)
-          allocate(tamp(ntip),tnf(ntip),tfreq(ntip),jspc(ntip),tear(ntip),stat=istat)
+          allocate(tamp(ntip),tnf(ntip),tfreq(ntip),jspc(ntip),tear(ntip), &
+     &itip_db(ntip),stat=istat)
           if(istat/=0) call parallel_abort('INIT: allocation failure for tamp etc')
           if(iloadtide==1) then !loading tide (SAL) interpolated from another model
             allocate(rloadtide(2,ntip,npa),stat=istat)
@@ -2532,15 +2546,46 @@
           endif
         enddo !i
       
-        do i=1,ntip
-          read(31,'(a6)')tp_name(i) !tag
-          read(31,*) jspc(i),tamp(i),tfreq(i),tnf(i),tear(i)
-          if(jspc(i)<0.or.jspc(i)>2) then
-            write(errmsg,*)'Illegal tidal species #',jspc(i)
-            call parallel_abort(errmsg)
-          endif
-          tear(i)=tear(i)*pi/180.d0
-        enddo !i
+        if(nf_flag==0) then !static nodal factor
+          do i=1,ntip
+            read(31,'(a6)')tp_name(i) !tag
+            read(31,*) jspc(i),tamp(i),tfreq(i),tnf(i),tear(i)
+            if(jspc(i)<0.or.jspc(i)>2) then
+              write(errmsg,*)'Illegal tidal species #',jspc(i)
+              call parallel_abort(errmsg)
+            endif
+            tear(i)=tear(i)*pi/180.d0
+          enddo !i
+        else !dynamic NF
+          do i=1,ntip
+            read(31,'(a6)')tp_name(i) !tag
+            read(31,*) tamp(i)
+            !NF, argument will be computed in _step
+            ifl=0 !flag
+            do j=1,ncnst
+              if(trim(adjustl(tp_name(i))).eq.trim(adjustl(cname(j)))) then
+                ifl=1
+                itip_db(i)=j
+                jspc(i)=pcst(j) !int
+                !\omega = 2*pi/(360/speed*3600)=speed*pi/180/3600
+                tfreq(i)=tspeed(j)*pi/180.d0/3600.d0 !rad/s
+                exit
+              endif 
+            enddo !j
+
+            if(ifl==0) then
+              write(errmsg,*) 'INIT: tidal potential not found:',i,tp_name(i)
+              call parallel_abort(errmsg)
+            endif !ifl
+
+            if(jspc(i)<0.or.jspc(i)>2) then
+              write(errmsg,*)'Illegal tidal species #(2):',jspc(i)
+              call parallel_abort(errmsg)
+            endif
+            if(myrank==0) write(16,*)'Tidal potential const=',tp_name(i),jspc(i), &
+     &real(tamp(i)),real(tfreq(i))
+          enddo !i
+        endif !nf_flag
 
         if(iloadtide==1) then !loading tide
           do i=1,ntip
@@ -2577,20 +2622,51 @@
       read(31,*) nbfr
 
       if(nbfr>0) then
+        if(.not.allocated(bc_cname)) allocate(bc_cname(nbfr),stat=istat)
         if(iorder==0) then
           allocate(amig(nbfr),ff(nbfr),face(nbfr),emo(nope_global,mnond_global,nbfr), &
      &efa(nope_global,mnond_global,nbfr),umo(nope_global,mnond_global,nbfr), &
      &ufa(nope_global,mnond_global,nbfr),vmo(nope_global,mnond_global,nbfr), &
-     &vfa(nope_global,mnond_global,nbfr),stat=istat)
+     &vfa(nope_global,mnond_global,nbfr),itif_db(nbfr),stat=istat)
           if(istat/=0) call parallel_abort('MAIN: allocation failure for amig etc')
         endif !iorder
-!'
-        do i=1,nbfr
-          read(31,*) !tag
-          read(31,*) amig(i),ff(i),face(i) !freq., nodal factor and earth equil.
-          face(i)=face(i)*pi/180.d0
-        enddo
-      endif
+
+        if(nf_flag==0) then !static
+          do i=1,nbfr
+            read(31,*) !tag
+            read(31,*) amig(i),ff(i),face(i) !freq., nodal factor and earth equil.
+            face(i)=face(i)*pi/180.d0
+          enddo !i
+        else !dynamic
+          do i=1,nbfr
+            read(31,'(a6)') char6
+            bc_cname(i)=char6 !save
+            if(trim(adjustl(char6)).eq."Z0") then
+              ff(i)=1.d0
+              face(i)=0.d0
+              cycle
+            endif
+
+            !NF, argument will be computed in _step
+            ifl=0 !flag
+            do j=1,ncnst
+              if(trim(adjustl(char6)).eq.trim(adjustl(cname(j)))) then
+                ifl=1
+                itif_db(i)=j
+                !\omega = 2*pi/(360/speed*3600)=speed*pi/180/3600
+                amig(i)=tspeed(j)*pi/180.d0/3600.d0 !rad/s
+                exit
+              endif
+            enddo !j
+
+            if(ifl==0) then
+              write(errmsg,*) 'INIT: Tidal freq not found:',i,char6,cname(:)
+              call parallel_abort(errmsg)
+            endif !ifl
+            if(myrank==0) write(16,*)'Tidal freq=',i,real(amig(i)),char6
+          enddo !i
+        endif !nf_flag
+      endif !nbfr>0
 
       read(31,*) nope1
       if(nope1/=nope_global) then
@@ -5854,6 +5930,7 @@
           if(j/=NF90_NOERR) call parallel_abort('init: nc iths1')
           j=nf90_get_var(ncid2,mm,iths)
           if(j/=NF90_NOERR) call parallel_abort('init: nc iths2')
+          !ifile only used in OLDIO; scribe IO calculates this from time step
           j=nf90_inq_varid(ncid2, "ifile",mm)
           if(j/=NF90_NOERR) call parallel_abort('init: nc ifile1')
           j=nf90_get_var(ncid2,mm,ifile);

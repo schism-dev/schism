@@ -20,7 +20,7 @@
 !       Inputs: screen; nc file and out2d*.nc; vgrid.in (in this dir or ../)
 !       Outputs: extract.out (ascii); optional: max/min/avg 2D output (*_[max|min|avg].gr3 and *_violators.bp)
 !****************************************************************************************
-!     ifort -O2 -assume byterecl -o read_output10_allnodes.exe ../UtilLib/extract_mod2.f90 ../UtilLib/schism_geometry.f90 ../UtilLib/compute_zcor.f90 read_output10_allnodes.f90 -I$NETCDF/include  -I$NETCDF_FORTRAN/include -L$NETCDF_FORTRAN/lib -L$NETCDF/lib -lnetcdf -lnetcdff
+!     ifx -O2 -assume byterecl -o read_output10_allnodes.exe ../UtilLib/extract_mod2.f90 ../UtilLib/schism_geometry.f90 ../UtilLib/compute_zcor.f90 read_output10_allnodes.f90 -I$NETCDF/include  -I$NETCDF_FORTRAN/include -L$NETCDF_FORTRAN/lib -L$NETCDF/lib -lnetcdf -lnetcdff
 
       program read_out
       use netcdf
@@ -303,7 +303,7 @@
               !Mark wet elem
               do i=1,ne
                 !if(minval(outvar(1,elnode(1:i34(i),i),1)+dp(elnode(1:i34(i),i)))>0) then
-                if(minval(eta2(elnode(1:i34(i),i))+dp(elnode(1:i34(i),i)))>0) then
+                if(minval(eta2(elnode(1:i34(i),i))+dp(elnode(1:i34(i),i)))>h0) then
                   idry_e(i)=0
                 else
                   idry_e(i)=1
@@ -327,7 +327,7 @@
                     do j=1,i34(i)
                       nd=elnode(j,i)
                       tmp=outvar(1,nd,1)
-                      if(tmp+dp(nd)>0.and.rstat2d(2,nd)<tmp) then
+                      if(tmp+dp(nd)>h0.and.rstat2d(2,nd)<tmp) then
                         rstat2d(2,nd)=tmp
                         time_stat(nd)=timeout(irec)/86400 !days
                       endif
