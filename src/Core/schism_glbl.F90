@@ -502,7 +502,8 @@ module schism_glbl
                                   &elev_nudge(:),uv_nudge(:),fluxprc(:),fluxevp(:), &
                                   &elevmax(:),time_elevmax(:), &
                                   &dav(:,:),dav_max(:,:),dav_maxmag(:),time_dav_max(:), & 
-                                  &etaic(:),diffmax(:),diffmin(:),dfq1(:,:),dfq2(:,:)
+                                  &etaic(:),diffmax(:),diffmin(:),dfq1(:,:),dfq2(:,:), &
+                                  &roff(:)
   real(rkind),save,allocatable,target :: rsxx(:), rsxy(:), rsyy(:)
 
   !(2,npa). ocean-ice stress (junk if no ice) [m^2/s/s]
