@@ -507,7 +507,7 @@ subroutine parallel_abort(string,error)
     call mpi_abort(comm_schism,error,ierror)
   else
     do i=1,500; inquire(i,opened=lopen); if(lopen) close(i); enddo;
-    call mpi_abort(comm_schism,0,ierror)
+    call mpi_abort(comm_schism,1,ierror)
   endif
 
 end subroutine parallel_abort
