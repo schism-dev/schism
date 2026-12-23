@@ -90,7 +90,7 @@ program schism_driver
 #else
   if(COMMAND_ARGUMENT_COUNT()<1) then
     print*, 'Must have at least 1 cmd argument: # of scribes to run, or -v for version.'
-    stop
+    stop 1
   endif
 
   call get_command_argument(1,cli)
@@ -102,7 +102,7 @@ program schism_driver
     read(cli,*)nscribes
     if(nscribes<0) then
       print*, 'nscribes<0:',nscribes
-      stop 
+      stop 1
     endif
   endif
 #endif
