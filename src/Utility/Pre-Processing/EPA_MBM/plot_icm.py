@@ -30,7 +30,7 @@ pstations=(['CB1.1','CB2.1','CB2.2','CB3.1','CB3.2','CB3.3C','CB4.1C','CB4.2C','
 #more details
 layers=['S','B']  #surface and bottom
 iflags=[1, 0, 1] # TS(1 var, stations), TS(vars, 1 station), statistics
-bdir='/sciclone/data10/wangzg/CBP/'
+bdir= '../../'
 tvars=['run','region','layer','station','var','R','ME','MAE','RMSD']; sdir='_'.join(runs); 
 
 #------------------------------------------------------------------------------
@@ -225,34 +225,39 @@ if iflags[2]!=0 and myrank==0:
    hf=figure()
 
    #plot scatter plots
-   gd=grd('..'); idy=0; fw,fh=[12.5,12]; sht='summary'
+   gd=grd('..'); idy=0; fw,fh=[25,12]; sht='summary'
    xm=(280714.1267497268, 444350.75124651677); ym=(4073471.7060521273, 4393172.431081811)
    for m,mvar in enumerate(xvars): 
        print('summary plot: ', mvar)
        hf.clf(); hf.set_figwidth(fw); hf.set_figheight(fh); fn=hf
        for n, run in enumerate(runs):
            for k, layer in enumerate(layers):  
-               fp=(S.var==mvar)*(S.run==run)*(S.layer==layer); sx,sy,RMSD,ME=S.x[fp],S.y[fp],S.RMSD[fp],S.ME[fp] 
+               fp=(S.var==mvar)*(S.run==run)*(S.layer==layer); sx,sy,RMSD,ME,R=S.x[fp],S.y[fp],S.RMSD[fp],S.ME[fp],S.R[fp]
                vm=vms[m]; srat=200/vm
 
-               #plots
-               subplot(2,len(runs),2*n+k+1)
-               gd.plot_bnd(c='g',lw=0.2); 
-               if sum(~isnan(RMSD))!=0 and sum(~isnan(ME))!=0:
-                  hg=scatter(sx,sy,s=srat*RMSD,c=ME,vmin=-vm,vmax=vm,cmap='bwr',edgecolor='k',linewidth=0.3); 
-                  hb=colorbar(aspect=50)
-               setp(gca(),xticks=[],yticks=[],xlim=xm,ylim=ym)
-                       
-               #note                        
-               title('RMSD+Bias: {}, layer={}, {}'.format(run,layer,mvar))
-               unit=r'$^o$C' if mvar=='temp' else 'PSU' if mvar=='salt' else 'ug/L' if mvar=='chla' else 'mg/L'
-               hl=legend(*hg.legend_elements("sizes", num=[srat*vm]),fontsize=14) #legend
-               hl.texts[0].set_text('{} ({})'.format(vm,unit))  #set legend value             
-               
-               rtext(0.05,0.93,'mean(RMSD)={:0.3f}'.format(mean(RMSD)),fontsize=14)
-               rtext(0.05,0.90,'mean(Bias)={:0.3f}'.format(mean(ME)),fontsize=14)
+               #plots for ME, RMSE, R
+               for i in arange(2):
+                   subplot(len(runs),4,4*n+k+1+2*i)
+                   v1,v2,vm=[srat*RMSD,ME,vm] if i==0 else [120,R,1.0];
+                   gd.plot_bnd(c='g',lw=0.2)
+                   if sum(~isnan(RMSD))!=0 and sum(~isnan(ME))!=0 and sum(~isnan(R))!=0:
+                      hg=scatter(sx,sy,s=v1,c=v2,vmin=-vm,vmax=vm,cmap='bwr',edgecolor='k',linewidth=0.3)
+                      hb=colorbar(aspect=50)
+                   setp(gca(),xticks=[],yticks=[],xlim=xm,ylim=ym)
+
+                   #note
+                   unit=r'$^o$C' if mvar=='temp' else 'PSU' if mvar=='salt' else 'ug/L' if mvar=='chla' else 'mg/L'
+                   if i==0:
+                      title('RMSD+Bias: {}, layer={}, {}'.format(run,layer,mvar))
+                      hl=legend(*hg.legend_elements("sizes", num=[srat*vm]),fontsize=14) #legend
+                      hl.texts[0].set_text('{} ({})'.format(vm,unit))  #set legend value
+                      fpn=~isnan(RMSD); rtext(0.05,0.93,'mean(RMSD)={:0.3f}'.format(mean(RMSD[fpn])),fontsize=14)
+                      fpn=~isnan(ME); rtext(0.05,0.90,'mean(Bias)={:0.3f}'.format(mean(ME[fpn])),fontsize=14)
+                   else:
+                      title('R: {}, layer={}, {}'.format(run,layer,mvar))
+                      fpn=~isnan(R); rtext(0.05,0.93,'mean(R)={:0.3f}'.format(mean(R[fpn])),fontsize=14)
+
        gcf().tight_layout()
-       #show(block=False); sys.exit()
        write_excel(tname,mvar,sht,indy=idy+25,indx=0,fontsize=18,fontweight='bold',color='k')
        write_excel(tname,fn,sht,fmt=3,indy=idy+1,indx=3,figsize=[80*fw,80*fh]); idy=idy+50
 
