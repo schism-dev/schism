@@ -9,4 +9,4 @@ start_date=`date --date="3 day ago" +%F`
 echo $start_date
 end_date=$(date "+%F")
 echo $end_date
-wget -O usgs_temp_14211720.csv --no-check-certificate "https://waterservices.usgs.gov/nwis/iv/?sites=14211720&parameterCd=00010&startDT=${start_date}T08:00:00-07:00&endDT=${end_date}T08:00:00-07:00&siteStatus=all&format=rdb"
+wget -O usgs_temp_14211720.csv --no-check-certificate "https://api.waterdata.usgs.gov/ogcapi/v1/collections/continuous/items?monitoring_location_id=USGS-14211720&parameter_code=00010&datetime=${start_date}T08:00:00-07:00/${end_date}T08:00:00-07:00&limit=10000&f=csv"

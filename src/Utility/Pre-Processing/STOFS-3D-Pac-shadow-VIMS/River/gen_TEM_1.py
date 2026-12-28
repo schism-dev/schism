@@ -6,19 +6,11 @@ import pandas as pd
 unit_conv = 0.028316846
 
 def get_usgs_obs(fname=None, datevectors=None):
-    df = pd.read_csv(fname, skiprows=26,sep='\t', na_values=' ')
-    df.drop([0], inplace=True)
-    tz = df['tz_cd'].iloc[1]
-    #df.drop(columns=['agency_cd', 'site_no', 'tz_cd', '117345_00060_cd'], inplace=True)
-    df.drop(df.columns[[0, 1, 3, 5]], axis=1, inplace=True)
-    ts = pd.to_datetime(pd.Series(df['datetime'].values))
-    ts2 = ts.dt.tz_localize('US/Pacific', ambiguous='infer', nonexistent='shift_forward')
-    ts3 = ts2.dt.tz_convert('UTC')
-    df.drop(columns=['datetime'], inplace=True)
-    df.reset_index(drop=True, inplace=True)
-    df.insert(1, 'date_utc', ts3)
+    df = pd.read_csv(fname)
+    #the new USGS service gives the time in UTC
+    df['date_utc'] = pd.to_datetime(df['time'], utc=True)
     df.set_index('date_utc', inplace=True)
-    df.rename(columns={df.columns[0]: 'temp'}, inplace=True)
+    df.rename(columns={'value': 'temp'}, inplace=True)
 
     data = []
     for dt in datevectors:
