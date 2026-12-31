@@ -12,7 +12,7 @@ Github versions:
 - `9a53ad68` (17 Nov 2026) : changed format of bctides.in: first line is a flag (0 or 1), and if '1', no need to specify some constants 
 - `e49b8e04` (7 Nov 2026): (1) changed unit of fresh_wa_flux in USE_ICE to kg/s/m/m to be consistent with other ice models; (2) USE_WW3, USE_ATMOS, USE_CICE =>UFS_WW3, UFS_ATMOS, UFS_CICE (also updated SCHISM cap)
 - `449df95b` (4 Nov 2026): removed and renamed ibdef as nbdef; added ibdef_start;
-- `a3e58bff` (19 Oct 2026): code now directly output staout.nc;
+- `a3e58bff` (19 Oct 2026): code now directly outputs staout.nc if iout_sta=1 or 2;
 - `8653f1c3` (28 May 2026): added optional I/O parameter 'chunk_size_vrt' to control chunk size for 3D scribe outputs;
 - `ea3b4f49` (12 May 2026): (single) ice module now requires cd_icewater.gr3 (drag coefficient btw ice and water; e.g. 5.e-3);
 - `af9e7230` (16 Jan 2026): expanded iref_ts to 2 (which requires input ref_ts_scale.gr3 (values in [0,1]);
